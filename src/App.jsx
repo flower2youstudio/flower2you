@@ -15,6 +15,12 @@ import {
 } from './services/studio3dService';
 import { resolveRolePermissions } from './utils/rolePermissions.js';
 import {
+  uploadTutorialImageToDrive,
+  uploadFilesDirectToDrive,
+  buildIdDriveFileName,
+  dataUrlToBlob
+} from './utils/tutorialMedia.js';
+import {
   Home as HomeIcon,
   BarChart2,
   Settings as SettingsIcon,
@@ -25,6 +31,8 @@ import {
   TrendingDown,
   Clipboard,
   ClipboardCheck,
+  ClipboardList,
+  BookOpen,
   CheckCircle,
   Clock,
   AlertCircle,
@@ -125,6 +133,8 @@ const Calendar = lazy(() => import('./Calendar'));
 const Analytics = lazy(() => import('./Analytics'));
 const Plans = lazy(() => import('./Plans'));
 const Checklists = lazy(() => import('./Checklists'));
+const Tasks = lazy(() => import('./Tasks'));
+const Tutorials = lazy(() => import('./Tutorials'));
 const Settings = lazy(() => import('./Settings'));
 const Locations = lazy(() => import('./Locations'));
 const Artists = lazy(() => import('./Artists'));
@@ -198,6 +208,17 @@ import {
   sumDailyWagesInRange,
   subscribeToRealtimePayrollAndAttendance
 } from './services/helperPayrollService.js';
+import ProjectWorkAssignmentsSection from './components/tasks/ProjectWorkAssignmentsSection';
+import { sumActiveWorkAssignmentsCost, resolveCurrentStaffId } from './utils/workHubMath';
+import {
+  loadProjectWorkAssignments,
+  createWorkAssignment,
+  getWorkUnreadBadgeCount,
+  subscribeWorkHubRealtime
+} from './services/workAssignmentService';
+import { loadTutorialsLocalFirst } from './services/tutorialService';
+import { loadProductsLocalFirst } from './services/productService.js';
+const ProjectProductPickerModal = lazy(() => import('./components/products/ProjectProductPickerModal'));
 
 const makeClientUuid = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -211,6 +232,13 @@ const makeClientUuid = () =>
 const isValidExpenseUuid = (val) =>
   typeof val === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
+
+const makeShortDriveId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.slice(-8);
+};
 
 
 // Constants & Utilities
@@ -255,6 +283,8 @@ const navItems = [
   { name: 'Calendar', icon: CalendarIcon, label: 'ปฏิทินงาน', shortLabel: 'ปฏิทิน' },
   { name: 'Plans', icon: List, label: 'แผนงาน', shortLabel: 'แผนงาน' },
   { name: 'Checklists', icon: ClipboardCheck, label: 'เช็กลิสต์เตรียมงาน', shortLabel: 'เช็กลิสต์' },
+  { name: 'Tasks', icon: ClipboardList, label: 'งาน', shortLabel: 'งาน' },
+  { name: 'Tutorials', icon: Package, label: 'สินค้า', shortLabel: 'สินค้า' },
   { name: 'Finance', icon: Wallet, label: 'การเงิน', shortLabel: 'การเงิน' },
   { name: 'Quotations', icon: Calculator, label: 'คำนวณราคา', shortLabel: 'คำนวณราคา' },
   { name: 'Studio3D', icon: Studio3DIcon, label: 'สตูดิโอ 3D', shortLabel: 'สตูดิโอ 3D' },
@@ -273,6 +303,8 @@ const TAB_ROUTES = {
   Calendar: 'calendar',
   Plans: 'plans',
   Checklists: 'checklists',
+  Tasks: 'tasks',
+  Tutorials: 'tutorials',
   Finance: 'finance',
   Quotations: 'quotations',
   Studio3D: 'studio3d',
@@ -295,6 +327,12 @@ const ROUTE_TO_TAB = {
   checklistsview: 'Checklists',
   checklists: 'Checklists',
   checklist: 'Checklists',
+  tasks: 'Tasks',
+  tasksview: 'Tasks',
+  task: 'Tasks',
+  tutorials: 'Tutorials',
+  tutorialsview: 'Tutorials',
+  tutorial: 'Tutorials',
   financeview: 'Finance',
   finance: 'Finance',
   quotationsview: 'Quotations',
@@ -696,6 +734,104 @@ const App = () => {
       setActiveTab(fallbackTab);
     }
   }, [isLoggedIn, trackingId, quotationId, resetToken, activeTab, allowedNavItems, allowedTabSet]);
+
+  // Work Hub & Piecework Unread Badge + Cross-Page Task Navigation
+  const [workBadge, setWorkBadge] = useState({
+    unread_count: 0,
+    open_pool_count: 0,
+    pending_review_count: 0,
+    rejected_count: 0,
+    revision_count: 0,
+    new_assigned_count: 0
+  });
+  const [tasksNavIntent, setTasksNavIntent] = useState(null);
+  const [projectWorkAssignments, setProjectWorkAssignments] = useState([]);
+  const [workHubTutorials, setWorkHubTutorials] = useState([]);
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
+  const [activeProductsSubTab, setActiveProductsSubTab] = useState('products');
+
+  useEffect(() => {
+    const handleProductsTabChanged = (e) => {
+      const nextTab = e?.detail?.tab === 'sub_items' ? 'sub_items' : 'products';
+      setActiveProductsSubTab(nextTab);
+    };
+    window.addEventListener('f2u-products-tab-changed', handleProductsTabChanged);
+    return () => window.removeEventListener('f2u-products-tab-changed', handleProductsTabChanged);
+  }, []);
+
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setCatalogProducts([]);
+      return undefined;
+    }
+    const handleProductsUpdated = (e) => {
+      loadProductsLocalFirst((rows) => {
+        if (Array.isArray(rows)) setCatalogProducts(rows);
+      }, { cacheOnly: Boolean(e?.detail?.localOnly) }).catch(() => {});
+    };
+    const handleTutorialsUpdated = (e) => {
+      loadTutorialsLocalFirst((rows) => {
+        if (Array.isArray(rows)) setWorkHubTutorials(rows);
+      }, { cacheOnly: Boolean(e?.detail?.localOnly) }).catch(() => {});
+    };
+    window.addEventListener('f2u_products_updated', handleProductsUpdated);
+    window.addEventListener('f2u_tutorials_updated', handleTutorialsUpdated);
+    return () => {
+      window.removeEventListener('f2u_products_updated', handleProductsUpdated);
+      window.removeEventListener('f2u_tutorials_updated', handleTutorialsUpdated);
+    };
+  }, [isLoggedIn]);
+
+  const handleNavigateTasks = useCallback((filter = {}) => {
+    setTasksNavIntent({ ...filter, nonce: Date.now() });
+    handleSelectTab('Tasks');
+  }, [handleSelectTab]);
+
+  useEffect(() => {
+    const canSeeWorkHub =
+      isLoggedIn &&
+      (allowedTabSet.has('Tasks') || allowedTabSet.has('Tutorials') || allowedTabSet.has('Plans'));
+    if (!canSeeWorkHub) {
+      setWorkBadge({
+        unread_count: 0,
+        open_pool_count: 0,
+        pending_review_count: 0,
+        rejected_count: 0,
+        revision_count: 0,
+        new_assigned_count: 0
+      });
+      return undefined;
+    }
+    let cancelled = false;
+    let badgeTimer = null;
+    const canSeeTasks = allowedTabSet.has('Tasks');
+    const refreshWorkBadge = () => {
+      if (!canSeeTasks) return;
+      getWorkUnreadBadgeCount()
+        .then((counts) => {
+          if (!cancelled && counts) setWorkBadge(counts);
+        })
+        .catch(() => {});
+    };
+    const scheduleRefreshWorkBadge = () => {
+      if (!canSeeTasks) return;
+      if (badgeTimer) clearTimeout(badgeTimer);
+      badgeTimer = setTimeout(refreshWorkBadge, 250);
+    };
+    refreshWorkBadge();
+    const unsubWorkHub = subscribeWorkHubRealtime(() => {
+      scheduleRefreshWorkBadge();
+    });
+    window.addEventListener('f2u_work_hub_updated', scheduleRefreshWorkBadge);
+    return () => {
+      cancelled = true;
+      if (badgeTimer) clearTimeout(badgeTimer);
+      if (typeof unsubWorkHub === 'function') unsubWorkHub();
+      window.removeEventListener('f2u_work_hub_updated', scheduleRefreshWorkBadge);
+    };
+  }, [isLoggedIn, allowedTabSet]);
+
   const [newUser, setNewUser] = useState({ username: '', password: '', name: '', role: '', email: '', phone: '' });
   const [isAddingUser, setIsAddingUser] = useState(false);
 
@@ -719,7 +855,7 @@ const App = () => {
     if (found) return found.folderId.trim();
     if (type === 'reference') return driveFolderId;
     if (type === 'assets') return assetsDriveFolderId;
-    if (type === 'profiles' || type === 'artists' || type === 'inventory' || type === 'checklists' || type === 'studio3d' || type === 'studio3d_music') {
+    if (type === 'profiles' || type === 'artists' || type === 'inventory' || type === 'checklists' || type === 'studio3d' || type === 'studio3d_music' || type === 'tutorials' || type === 'line_bot_qr') {
       const assetsFolder = driveFolders.find(f => f.type === 'assets' && f.folderId && f.folderId.trim() !== '');
       return assetsFolder ? assetsFolder.folderId.trim() : (assetsDriveFolderId || '');
     }
@@ -809,6 +945,26 @@ const App = () => {
 
   // Editing States
   const [editingId, setEditingId] = useState(null);
+
+  useEffect(() => {
+    if (!isAddModalOpen || !editingId) return undefined;
+    const targetProjectId = String(editingId);
+    const handleLiveProjectWorkUpdate = (e) => {
+      const eventProjId = e?.detail?.projectId ? String(e.detail.projectId) : '';
+      if (eventProjId && eventProjId !== targetProjectId) return;
+      loadProjectWorkAssignments(
+        targetProjectId,
+        (rows) => {
+          if (Array.isArray(rows)) setProjectWorkAssignments(rows);
+        },
+        { cacheOnly: Boolean(e?.detail?.localOnly) }
+      ).catch(() => {});
+    };
+    window.addEventListener('f2u_work_hub_updated', handleLiveProjectWorkUpdate);
+    return () => {
+      window.removeEventListener('f2u_work_hub_updated', handleLiveProjectWorkUpdate);
+    };
+  }, [isAddModalOpen, editingId]);
   const [deleteConfirm, setDeleteConfirm] = useState({ show: false, id: null, fromModal: false });
   const [isDeleteClosing, setIsDeleteClosing] = useState(false);
 
@@ -950,6 +1106,8 @@ const App = () => {
   const pendingPreUploadedFileIdsRef = useRef(new Set());
   const inFlightRefUploadsRef = useRef(new Map());
   const removedRefIdsRef = useRef(new Set());
+  const pendingRefFilesRef = useRef(new Map());
+  const createdPreviewUrlsRef = useRef(new Set());
   const modalSessionIdRef = useRef(0);
   const uploadedImage = uploadedImages.length > 0 
     ? (typeof uploadedImages[0] === 'object' ? uploadedImages[0].url : uploadedImages[0]) 
@@ -960,6 +1118,11 @@ const App = () => {
     else setUploadedImages([img]);
   };
   const [uploadedSlips, setUploadedSlips] = useState([]);
+  const uploadedSlipsRef = useRef([]);
+  uploadedSlipsRef.current = uploadedSlips;
+  const pendingSlipFilesRef = useRef(new Map());
+  const inFlightSlipUploadsRef = useRef(new Map());
+  const pendingPreUploadedSlipIdsRef = useRef(new Set());
   // Venue Intelligence & Directory States
   const [deliveryLocations, setDeliveryLocations] = useState([]);
   const [selectedVenueForModal, setSelectedVenueForModal] = useState(null);
@@ -1982,6 +2145,50 @@ const App = () => {
     setIsLoadingMore(false);
   }, [activeTab, searchTerm, dateFilterMode, filterDate, filterDateRange, filterCategory, filterStatus, filterTransport, sortConfig]);
 
+  const syncOwnStaffIdFromSession = useCallback(async (sessionUserId, currentProfile, setter = setUserProfile) => {
+    if (!sessionUserId) return null;
+    try {
+      const { data, error } = await supabase
+        .from('staff_users')
+        .select('id,staff_code,username,full_name,nickname')
+        .eq('auth_user_id', sessionUserId)
+        .maybeSingle();
+      if (error || !data?.id) return null;
+      const canonicalId = String(data.id);
+      const canonicalStaffCode = data.staff_code ? String(data.staff_code) : canonicalId;
+      const liveBase = userProfileRef.current || currentProfile;
+      if (liveBase) {
+        const needsUpdate =
+          String(liveBase.id || '') !== canonicalId ||
+          (!liveBase.staffCode && Boolean(canonicalStaffCode));
+        if (needsUpdate) {
+          const nextProfile = {
+            ...liveBase,
+            id: canonicalId,
+            staffCode: liveBase.staffCode || canonicalStaffCode
+          };
+          setter((prev) => {
+            const base = prev || liveBase;
+            if (!base) return prev;
+            return {
+              ...base,
+              id: canonicalId,
+              staffCode: base.staffCode || canonicalStaffCode
+            };
+          });
+          if (typeof window !== 'undefined') {
+            const serialized = JSON.stringify(nextProfile);
+            if (localStorage.getItem('nexus_profile')) localStorage.setItem('nexus_profile', serialized);
+            if (sessionStorage.getItem('nexus_profile')) sessionStorage.setItem('nexus_profile', serialized);
+          }
+        }
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     const auth = (typeof window !== 'undefined') && (
       localStorage.getItem('nexus_auth') === 'true' || sessionStorage.getItem('nexus_auth') === 'true'
@@ -1993,28 +2200,42 @@ const App = () => {
         setIsLoggedIn(true);
         try {
           const profile = JSON.parse(savedProfile);
-          setUserProfile(profile);
+          const normalizedProfile = {
+            ...profile,
+            id: profile.id || profile.staffCode || profile.staff_code || ''
+          };
+          setUserProfile(normalizedProfile);
+          if (normalizedProfile.id && normalizedProfile.id !== profile.id) {
+            const serialized = JSON.stringify(normalizedProfile);
+            if (localStorage.getItem('nexus_profile')) localStorage.setItem('nexus_profile', serialized);
+            if (sessionStorage.getItem('nexus_profile')) sessionStorage.setItem('nexus_profile', serialized);
+          }
 
           // 🛡️ ประสานงานเซสชัน Supabase Auth สำหรับ RLS สิทธิ์ authenticated
           supabase.auth.getSession().then(async ({ data: { session } }) => {
-            if (!session && (profile.username || profile.email)) {
+            let activeSession = session;
+            if (!activeSession && (normalizedProfile.username || normalizedProfile.email)) {
               const savedAuthEmail = sessionStorage.getItem('nexus_auth_email');
-              const candidates = Array.from(new Set([savedAuthEmail, ...getStaffAuthEmailCandidates(profile)].filter(Boolean)));
+              const candidates = Array.from(new Set([savedAuthEmail, ...getStaffAuthEmailCandidates(normalizedProfile)].filter(Boolean)));
               const authPass = sessionStorage.getItem('nexus_auth_pass') || '100000';
               for (const candidateEmail of candidates) {
                 try {
                   const { data, error } = await supabase.auth.signInWithPassword({ email: candidateEmail, password: authPass });
                   if (!error && data?.session) {
+                    activeSession = data.session;
                     sessionStorage.setItem('nexus_auth_email', candidateEmail);
                     break;
                   }
                 } catch {}
               }
             }
+            if (activeSession?.user?.id) {
+              await syncOwnStaffIdFromSession(activeSession.user.id, normalizedProfile, setUserProfile);
+            }
           });
         } catch (e) {}
     }
-  }, []);
+  }, [syncOwnStaffIdFromSession]);
 
   // Dynamic Theme Engine: Uses sub-millisecond CSS variables for silky smooth 60-120fps live updates
   useLayoutEffect(() => {
@@ -2512,6 +2733,8 @@ const App = () => {
                           (targetUsername && targetUsername === curUsername);
           if (!isMatch) return;
 
+          const nextId = staffRow.id ? String(staffRow.id) : (liveProfile.id || liveProfile.staffCode || '');
+          const nextStaffCode = staffRow.staff_code || liveProfile.staffCode || nextId;
           const nextRole = staffRow.role || liveProfile.role;
           const nextName = staffRow.full_name || staffRow.name || liveProfile.name;
           const nextEmail = staffRow.email ?? liveProfile.email;
@@ -2522,6 +2745,8 @@ const App = () => {
             : (nextRole !== liveProfile.role ? undefined : liveProfile.allowedPages);
 
           const hasChanged = (
+            (staffRow.id && String(staffRow.id) !== String(liveProfile.id || '')) ||
+            nextStaffCode !== liveProfile.staffCode ||
             nextRole !== liveProfile.role ||
             nextName !== liveProfile.name ||
             nextEmail !== liveProfile.email ||
@@ -2533,6 +2758,8 @@ const App = () => {
 
           const nextProfile = {
             ...liveProfile,
+            id: nextId,
+            staffCode: nextStaffCode,
             role: nextRole,
             name: nextName,
             email: nextEmail,
@@ -3076,6 +3303,7 @@ const App = () => {
         });
         if (!rpcErr && rpcRes && rpcRes.success && rpcRes.user) {
           foundUser = {
+            id: rpcRes.user.id || rpcRes.user.staffCode || '',
             name: rpcRes.user.name,
             role: rpcRes.user.role || 'admin',
             roleKey: rpcRes.user.role || 'admin',
@@ -3125,6 +3353,7 @@ const App = () => {
           await db.open().catch(() => {});
 
           // เข้าสู่ระบบ Supabase Auth เพื่อรับ Token สิทธิ์ authenticated สำหรับ RLS
+          let signedInSession = null;
           try {
             const candidates = getStaffAuthEmailCandidates(foundUser);
             const rawPass = String(pass || '123456');
@@ -3133,6 +3362,7 @@ const App = () => {
             for (const candidateEmail of candidates) {
               const { data, error } = await supabase.auth.signInWithPassword({ email: candidateEmail, password: authPass });
               if (!error && data?.session) {
+                signedInSession = data.session;
                 sessionStorage.setItem('nexus_auth_email', candidateEmail);
                 break;
               }
@@ -3141,17 +3371,34 @@ const App = () => {
             console.warn('Supabase Auth sign-in notice:', e?.message);
           }
 
-          setIsLoggedIn(true);
-          setUserProfile({
+          let resolvedStaffId = foundUser.id || foundUser.staffCode || foundUser.staff_code || '';
+          let resolvedStaffCode = foundUser.staffCode || foundUser.staff_code || '';
+          if (signedInSession?.user?.id) {
+            const ownRow = await syncOwnStaffIdFromSession(
+              signedInSession.user.id,
+              { ...foundUser, id: resolvedStaffId, staffCode: resolvedStaffCode },
+              setUserProfile
+            );
+            if (ownRow?.id) {
+              resolvedStaffId = String(ownRow.id);
+              resolvedStaffCode = resolvedStaffCode || (ownRow.staff_code ? String(ownRow.staff_code) : resolvedStaffId);
+            }
+          }
+
+          const loggedInProfile = {
+              id: resolvedStaffId,
               name: foundUser.name,
               role: foundUser.role,
               email: foundUser.email,
               phone: foundUser.phone,
               username: foundUser.username,
               image: foundUser.image,
-              staffCode: foundUser.staffCode,
+              staffCode: resolvedStaffCode,
               allowedPages: foundUser.allowedPages
-          });
+          };
+
+          setIsLoggedIn(true);
+          setUserProfile(loggedInProfile);
 
           const loginRole = String(foundUser.role || '').trim();
           const loginRoleLower = loginRole.toLowerCase();
@@ -3185,16 +3432,7 @@ const App = () => {
           });
           setActiveTab(targetTab); 
 
-          const profileJson = JSON.stringify({
-              name: foundUser.name,
-              role: foundUser.role,
-              email: foundUser.email,
-              phone: foundUser.phone,
-              username: foundUser.username,
-              image: foundUser.image,
-              staffCode: foundUser.staffCode,
-              allowedPages: foundUser.allowedPages
-          });
+          const profileJson = JSON.stringify(loggedInProfile);
 
           if (remember) {
               localStorage.setItem('nexus_auth', 'true');
@@ -3240,6 +3478,10 @@ const App = () => {
       setArtistSummaryStats({});
       setInventoryItems([]);
       setDeliveryLocations([]);
+      setProjectWorkAssignments([]);
+      setWorkHubTutorials([]);
+      setCatalogProducts([]);
+      setIsProductPickerOpen(false);
       setServerAnalytics(null);
       setServerStats(null);
       showToast(kickReason);
@@ -3263,7 +3505,11 @@ const App = () => {
     return tab ? tab.label : 'ProjectPlan';
   };
 
-  const totalExpenses = expenses.reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0);
+  const activeExpenses33A = expenses
+    .filter((item) => !item?.is_voided)
+    .reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0);
+  const workAssignmentsCost = sumActiveWorkAssignmentsCost(projectWorkAssignments);
+  const totalExpenses = activeExpenses33A + workAssignmentsCost;
   const profit = (parseFloat(wage) || 0) - totalExpenses;
   const totalSupport = customerSupportItems.reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0);
 
@@ -3390,12 +3636,14 @@ const App = () => {
     reader.onerror = error => reject(error);
   });
 
-  // [MODIFIED] Handle Profile Image Upload (Always compresses & never saves Base64 on Drive failure)
+  // Direct Binary Google Drive Upload for Profile Image (instant local preview, zero Canvas/Base64)
   const handleProfileImageUpload = async (file) => {
       if (!file) return null;
-      const previousAvatar = !String(userProfile?.image || '').startsWith('data:image/')
-        ? (userProfile?.image || '')
-        : '';
+      const previousAvatar =
+        !String(userProfile?.image || '').startsWith('data:image/') &&
+        !String(userProfile?.image || '').startsWith('blob:')
+          ? (userProfile?.image || '')
+          : '';
 
       const targetProfileFolderId = getFolderIdByType('profiles');
       if (!targetProfileFolderId || !GOOGLE_SCRIPT_URL) {
@@ -3404,62 +3652,56 @@ const App = () => {
       }
 
       setIsUploadingProfile(true);
+      let previewUrl = '';
       try {
-          if (!file.type.startsWith('image/')) {
+          if (!file.type || !file.type.startsWith('image/')) {
               throw new Error('กรุณาอัพโหลดไฟล์รูปภาพเท่านั้น');
           }
 
-          const base64Data = await compressImage(file, { maxWidth: 800, quality: 0.82 });
-          setUserProfile(prev => (prev ? { ...prev, image: base64Data } : prev));
+          previewUrl = URL.createObjectURL(file);
+          setUserProfile(prev => (prev ? { ...prev, image: previewUrl } : prev));
 
-          const mimeType = base64Data.split(',')[0].match(/:(.*?);/)?.[1] || 'image/jpeg';
-          const extension = mimeType.includes('png') ? 'png' : 'jpg';
-          const fileName = `profile_${userProfile?.username || 'user'}_${Date.now()}.${extension}`;
-
-          const response = await fetch(GOOGLE_SCRIPT_URL, {
-              method: 'POST',
-              headers: { "Content-Type": "text/plain;charset=utf-8" },
-              body: JSON.stringify({
-                  action: 'uploadAsset', 
-                  data: {
-                      fileData: base64Data, 
-                      mimeType: mimeType,
-                      fileName: fileName,
-                      folderId: targetProfileFolderId
-                  }
-              })
-          });
-
-          const result = await response.json();
-          if (result.status === 'success' && (result.url || result.fileId)) {
-              let newImageUrl = result.url;
-              if (result.fileId) {
-                  newImageUrl = `https://drive.google.com/uc?export=view&id=${result.fileId}`;
+          const uploaded = await uploadTutorialImageToDrive(
+              file,
+              targetProfileFolderId,
+              GOOGLE_SCRIPT_URL,
+              'profile',
+              {
+                  entityId: userProfile?.id || userProfile?.username || 'user',
+                  part: 'profile',
+                  itemId: makeShortDriveId()
               }
-              
-              const finalProfile = { ...userProfile, image: newImageUrl };
-              setUserProfile(finalProfile);
-              localStorage.setItem('nexus_profile', JSON.stringify(finalProfile));
+          );
 
-              const updatedUsers = authorizedUsers.map(u => 
-                  u.username.toLowerCase() === (userProfile?.username || '').toLowerCase() 
-                  ? { ...u, image: newImageUrl } 
-                  : u
-              );
-              setAuthorizedUsers(updatedUsers);
-
-              await saveSystemSettings('app_credentials', updatedUsers);
-              
-              showToast("อัปเดตรูปโปรไฟล์สำเร็จ", "success");
-              return newImageUrl;
+          const newImageUrl = uploaded?.fileId
+              ? `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`
+              : uploaded?.url;
+          if (!newImageUrl) {
+              throw new Error("อัปโหลดรูปไม่สำเร็จ");
           }
-          throw new Error(result.message || "อัปโหลดรูปไม่สำเร็จ");
+
+          const finalProfile = { ...userProfile, image: newImageUrl };
+          setUserProfile(finalProfile);
+          localStorage.setItem('nexus_profile', JSON.stringify(finalProfile));
+
+          const updatedUsers = authorizedUsers.map(u => 
+              u.username.toLowerCase() === (userProfile?.username || '').toLowerCase() 
+              ? { ...u, image: newImageUrl } 
+              : u
+          );
+          setAuthorizedUsers(updatedUsers);
+
+          await saveSystemSettings('app_credentials', updatedUsers);
+          
+          showToast("อัปเดตรูปโปรไฟล์สำเร็จ", "success");
+          return newImageUrl;
       } catch (error) {
           console.error(error);
           setUserProfile(prev => (prev ? { ...prev, image: previousAvatar } : prev));
           showToast("อัปโหลดรูปโปรไฟล์ไม่สำเร็จ: " + sanitizeUserError(error, 'กรุณาลองใหม่อีกครั้ง'), "error");
           return null;
       } finally {
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
           setIsUploadingProfile(false);
       }
   };
@@ -3517,6 +3759,7 @@ const App = () => {
 
   const handleLogoUpload = async (file) => {
       if (!file) return;
+      const prevLogo = shopInfo?.logo || '';
       
       const targetLogoFolderId = getFolderIdByType('assets');
       if (!targetLogoFolderId) {
@@ -3527,73 +3770,53 @@ const App = () => {
       }
 
       setIsUploadingLogo(true);
+      let previewUrl = '';
       try {
-          if (!file.type.startsWith('image/')) {
+          if (!file.type || !file.type.startsWith('image/')) {
               throw new Error('กรุณาอัพโหลดไฟล์รูปภาพเท่านั้น');
           }
 
-          let processedFile = file;
-          let base64Data = "";
-          
-          if (file.size > 2 * 1024 * 1024) { 
-               base64Data = await compressImage(file);
-          } else {
-               base64Data = await toBase64(file);
-          }
-
-          const tempShopInfo = { ...shopInfo, logo: base64Data };
-          setShopInfo(tempShopInfo);
-
           if (GOOGLE_SCRIPT_URL) {
-              const mimeType = base64Data.split(',')[0].match(/:(.*?);/)[1];
-              const extension = mimeType.includes('png') ? 'png' : 'jpg';
-              const fileName = `shop_logo_${Date.now()}.${extension}`;
+              previewUrl = URL.createObjectURL(file);
+              setShopInfo((prev) => ({ ...prev, logo: previewUrl }));
 
-              const response = await fetch(GOOGLE_SCRIPT_URL, {
-                  method: 'POST',
-                  headers: { "Content-Type": "text/plain;charset=utf-8" }, // [FIX] เพิ่ม Header
-                  body: JSON.stringify({
-                      action: 'uploadAsset', 
-                      data: {
-                          fileData: base64Data, 
-                          mimeType: mimeType,
-                          fileName: fileName,
-                          folderId: targetLogoFolderId 
-                      }
-                  })
-              });
-
-              const result = await response.json();
-              if (result.status === 'success' && result.url) {
-                  let newLogoUrl = result.url;
-                  if (result.fileId) {
-                      newLogoUrl = `https://drive.google.com/uc?export=view&id=${result.fileId}`;
-                  } else if (newLogoUrl.includes('id=')) {
-                      const idMatch = newLogoUrl.match(/id=([a-zA-Z0-9_-]+)/);
-                      if (idMatch && idMatch[1]) {
-                          newLogoUrl = `https://drive.google.com/uc?export=view&id=${idMatch[1]}`;
-                      }
+              const uploaded = await uploadTutorialImageToDrive(
+                  file,
+                  targetLogoFolderId,
+                  GOOGLE_SCRIPT_URL,
+                  'logo',
+                  {
+                      entityId: 'shop',
+                      part: 'logo',
+                      itemId: makeShortDriveId()
                   }
-                  
-                  const finalShopInfo = { ...shopInfo, logo: newLogoUrl };
-                  setShopInfo(finalShopInfo);
-                  await saveSystemSettings('shop_info', finalShopInfo);
-                  
-                  showToast("อัปเดตโลโก้ร้านค้าสำเร็จ", "success");
-              } else {
-                  throw new Error(result.message || "Upload failed");
+              );
+
+              const newLogoUrl = uploaded?.fileId
+                  ? `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`
+                  : uploaded?.url;
+              if (!newLogoUrl) {
+                  throw new Error("อัปโหลดโลโก้ไม่สำเร็จ");
               }
+
+              const finalShopInfo = { ...shopInfo, logo: newLogoUrl };
+              setShopInfo(finalShopInfo);
+              await saveSystemSettings('shop_info', finalShopInfo);
+              showToast("อัปเดตโลโก้ร้านค้าสำเร็จ", "success");
           } else {
+              const base64Data = file.size > 2 * 1024 * 1024
+                  ? await compressImage(file)
+                  : await toBase64(file);
               const updatedShopInfo = { ...shopInfo, logo: base64Data };
               setShopInfo(updatedShopInfo);
               showToast("เปลี่ยนโลโก้ร้านค้า (Offline)", "success");
           }
-
       } catch (error) {
           console.error(error);
           showToast("เกิดข้อผิดพลาด: " + sanitizeUserError(error, 'กรุณาลองใหม่อีกครั้ง'), "error");
-          setShopInfo(prev => ({ ...prev, logo: '' })); 
+          setShopInfo(prev => ({ ...prev, logo: prevLogo }));
       } finally {
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
           setIsUploadingLogo(false);
       }
   };
@@ -3651,16 +3874,32 @@ const App = () => {
     }).catch(() => {});
   }, [GOOGLE_SCRIPT_URL]);
 
+  const revokeCreatedPreviewUrls = useCallback(() => {
+    createdPreviewUrlsRef.current.forEach((blobUrl) => {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // Ignore revoke errors
+      }
+    });
+    createdPreviewUrlsRef.current.clear();
+  }, []);
+
   const cleanupPendingPreUploads = useCallback((useKeepalive = false) => {
-    const ids = Array.from(pendingPreUploadedFileIdsRef.current);
+    const refIds = Array.from(pendingPreUploadedFileIdsRef.current);
     pendingPreUploadedFileIdsRef.current.clear();
-    ids.forEach((fileId) => deleteDriveFileSilently(fileId, useKeepalive));
+    const slipIds = Array.from(pendingPreUploadedSlipIdsRef.current);
+    pendingPreUploadedSlipIdsRef.current.clear();
+    [...refIds, ...slipIds].forEach((fileId) => deleteDriveFileSilently(fileId, useKeepalive));
   }, [deleteDriveFileSilently]);
 
   useEffect(() => {
     if (!isAddModalOpen) return;
     const handleBeforeUnload = () => {
-      if (pendingPreUploadedFileIdsRef.current.size > 0) {
+      if (
+        pendingPreUploadedFileIdsRef.current.size > 0 ||
+        pendingPreUploadedSlipIdsRef.current.size > 0
+      ) {
         cleanupPendingPreUploads(true);
       }
     };
@@ -3668,36 +3907,89 @@ const App = () => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isAddModalOpen, cleanupPendingPreUploads]);
 
-  const uploadReferenceDataUrlToDrive = async (dataUrl, projectPrefix, index) => {
+  const uploadReferenceDataUrlToDrive = async (fileOrDataUrl, projectPrefix, itemId) => {
     const refFolderId = getFolderIdByType('reference');
-    if (!GOOGLE_SCRIPT_URL || !refFolderId) return null;
-    const mimeType = dataUrl.split(',')[0].match(/:(.*?);/)?.[1] || 'image/jpeg';
-    const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
-    const rawBase64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
-    const safePrefix = String(projectPrefix || 'project').replace(/[^a-zA-Z0-9_-]/g, '') || 'project';
-    const fileName = `${safePrefix}_${Date.now()}_${index + 1}.${ext}`;
-    const uploadRes = await fetch(GOOGLE_SCRIPT_URL, {
-      method: 'POST',
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: 'uploadAsset',
-        data: {
-          folderId: refFolderId,
-          fileData: rawBase64,
-          fileName: fileName,
-          mimeType: mimeType
+    if (!GOOGLE_SCRIPT_URL || !refFolderId || !fileOrDataUrl) return null;
+    const blobOrFile =
+      typeof fileOrDataUrl === 'string' && fileOrDataUrl.startsWith('data:')
+        ? dataUrlToBlob(fileOrDataUrl)
+        : fileOrDataUrl;
+    if (!blobOrFile || typeof blobOrFile !== 'object') return null;
+    const uploaded = await uploadTutorialImageToDrive(
+      blobOrFile,
+      refFolderId,
+      GOOGLE_SCRIPT_URL,
+      'ref',
+      {
+        entityId: projectPrefix || 'project',
+        part: 'ref',
+        itemId: String(itemId || makeShortDriveId())
+      }
+    );
+    if (!uploaded?.fileId && !uploaded?.url) return null;
+    return {
+      url: uploaded.fileId
+        ? `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`
+        : uploaded.url,
+      fileId: uploaded.fileId || null
+    };
+  };
+
+  const uploadMediaBatchToDrive = async ({ entries, folderId, prefix, entityId, part }) => {
+    try {
+      const results = await uploadFilesDirectToDrive({
+        files: entries.map((e) => ({ file: e.file, fileName: e.fileName })),
+        folderId,
+        scriptUrl: GOOGLE_SCRIPT_URL,
+        concurrency: 4
+      });
+      return results.map((res) => ({
+        fileId: res?.fileId || null,
+        url: res?.fileId
+          ? `https://drive.google.com/uc?export=view&id=${res.fileId}`
+          : (res?.imageUrl || res?.url || null),
+        imageUrl: res?.imageUrl || res?.url || null,
+        fileName: res?.fileName
+      }));
+    } catch (err) {
+      if (err?.code === 'LEGACY_APPS_SCRIPT') {
+        const fallbackResults = [];
+        for (const e of entries) {
+          if (part === 'ref') {
+            const refRes = await uploadReferenceDataUrlToDrive(e.file, entityId, e.itemId);
+            fallbackResults.push({
+              fileId: refRes?.fileId || null,
+              url: refRes?.url || null,
+              imageUrl: refRes?.url || null,
+              fileName: e.fileName
+            });
+          } else {
+            const res = await uploadTutorialImageToDrive(
+              e.file,
+              folderId,
+              GOOGLE_SCRIPT_URL,
+              prefix,
+              {
+                entityId: entityId || 'project',
+                part,
+                itemId: String(e.itemId || makeShortDriveId()),
+                fileName: e.fileName
+              }
+            );
+            fallbackResults.push({
+              fileId: res?.fileId || null,
+              url: res?.fileId
+                ? `https://drive.google.com/uc?export=view&id=${res.fileId}`
+                : (res?.url || null),
+              imageUrl: res?.url || null,
+              fileName: res?.fileName || e.fileName
+            });
+          }
         }
-      })
-    });
-    const resJson = await uploadRes.json();
-    if (resJson.status === 'success' && (resJson.url || resJson.fileId)) {
-      const fileId = resJson.fileId || null;
-      const url = fileId
-        ? `https://drive.google.com/uc?export=view&id=${fileId}`
-        : resJson.url;
-      return { url, fileId };
+        return fallbackResults;
+      }
+      throw err;
     }
-    return null;
   };
 
   const handleReferenceImageUpload = async (files) => {
@@ -3708,76 +4000,154 @@ const App = () => {
       const canPreUpload = Boolean(GOOGLE_SCRIPT_URL && refFolderId);
       const sessionAtStart = modalSessionIdRef.current;
       const projectPrefix = editingId || currentId || 'project';
-      const existingCount = uploadedImagesRef.current.length;
       const newImages = [];
+      const uploadEntries = [];
 
       for (let i = 0; i < fileList.length; i++) {
         const file = fileList[i];
         if (!file.type || !file.type.startsWith('image/')) continue;
-        const base64Data = await compressImage(file, { maxWidth: 1024, quality: 0.78 });
-        newImages.push({
-          id: `ref_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`,
-          url: base64Data,
-          localPreview: base64Data,
-          name: file.name,
-          createdAt: new Date().toISOString(),
-          isUploading: canPreUpload,
-          uploadFailed: false
-        });
+        const itemId = `ref_${makeShortDriveId()}`;
+        if (GOOGLE_SCRIPT_URL) {
+          const objectUrl = URL.createObjectURL(file);
+          createdPreviewUrlsRef.current.add(objectUrl);
+          pendingRefFilesRef.current.set(itemId, file);
+          const imgItem = {
+            id: itemId,
+            url: objectUrl,
+            localPreview: objectUrl,
+            name: file.name,
+            createdAt: new Date().toISOString(),
+            isUploading: canPreUpload,
+            uploadFailed: false
+          };
+          newImages.push(imgItem);
+          uploadEntries.push({
+            imgItem,
+            file,
+            itemId,
+            fileName: buildIdDriveFileName({
+              id: projectPrefix,
+              part: 'ref',
+              itemId,
+              originalName: file.name,
+              mimeType: file.type
+            })
+          });
+        } else {
+          const base64Data = await compressImage(file, { maxWidth: 1024, quality: 0.78 });
+          newImages.push({
+            id: itemId,
+            url: base64Data,
+            localPreview: base64Data,
+            name: file.name,
+            createdAt: new Date().toISOString(),
+            isUploading: false,
+            uploadFailed: false
+          });
+        }
       }
 
       if (newImages.length === 0) return;
 
-      setUploadedImages(prev => [...prev, ...newImages]);
+      uploadedImagesRef.current = [...uploadedImagesRef.current, ...newImages];
+      setUploadedImages((prev) => {
+        const next = [...prev, ...newImages];
+        uploadedImagesRef.current = next;
+        return next;
+      });
       if (!canPreUpload) {
         showToast(`เพิ่มรูปภาพอ้างอิง ${newImages.length} รูปเรียบร้อย`, 'success');
         return;
       }
 
-      // Pre-upload concurrently in the background while the user fills out the rest of the form
-      newImages.forEach((imgItem, idx) => {
-        const uploadPromise = (async () => {
-          try {
-            const uploaded = await uploadReferenceDataUrlToDrive(imgItem.url, projectPrefix, existingCount + idx);
-            if (!uploaded?.url || uploaded.url.startsWith('data:image')) {
-              throw new Error('Drive upload failed');
-            }
-            // If modal closed without saving or user deleted this image mid-upload, clean up Drive file immediately
-            if (sessionAtStart !== modalSessionIdRef.current || removedRefIdsRef.current.has(imgItem.id)) {
-              if (uploaded.fileId) deleteDriveFileSilently(uploaded.fileId);
+      // Pre-upload ALL newly selected reference images in ONE direct binary batch in the background
+      const batchPromise = (async () => {
+        try {
+          const uploadedList = await uploadMediaBatchToDrive({
+            entries: uploadEntries,
+            folderId: refFolderId,
+            prefix: 'ref',
+            entityId: projectPrefix,
+            part: 'ref'
+          });
+
+          const updatesById = new Map();
+          uploadEntries.forEach(({ imgItem }, idx) => {
+            const uploaded = uploadedList[idx];
+            const finalUrl = uploaded?.fileId
+              ? `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`
+              : (uploaded?.imageUrl || uploaded?.url || '');
+            if (!finalUrl || finalUrl.startsWith('data:image') || finalUrl.startsWith('blob:')) {
+              updatesById.set(imgItem.id, { failed: true });
               return;
             }
-            if (uploaded.fileId) {
+            if (sessionAtStart !== modalSessionIdRef.current || removedRefIdsRef.current.has(imgItem.id)) {
+              if (uploaded?.fileId) deleteDriveFileSilently(uploaded.fileId);
+              pendingRefFilesRef.current.delete(imgItem.id);
+              return;
+            }
+            if (uploaded?.fileId) {
               pendingPreUploadedFileIdsRef.current.add(uploaded.fileId);
             }
-            setUploadedImages((prev) =>
-              prev.map((entry) =>
-                typeof entry === 'object' && entry.id === imgItem.id
-                  ? {
-                      ...entry,
-                      url: uploaded.url,
-                      ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
-                      isUploading: false,
-                      uploadFailed: false
-                    }
-                  : entry
-              )
+            pendingRefFilesRef.current.delete(imgItem.id);
+            updatesById.set(imgItem.id, {
+              url: finalUrl,
+              fileId: uploaded?.fileId || null,
+              failed: false
+            });
+          });
+
+          if (sessionAtStart !== modalSessionIdRef.current || updatesById.size === 0) return;
+
+          const applyRefUpdates = (list) =>
+            list.map((entry) => {
+              if (typeof entry !== 'object' || !entry?.id || !updatesById.has(entry.id)) {
+                return entry;
+              }
+              const upd = updatesById.get(entry.id);
+              if (upd.failed) {
+                return { ...entry, isUploading: false, uploadFailed: true };
+              }
+              return {
+                ...entry,
+                url: upd.url,
+                ...(upd.fileId ? { fileId: upd.fileId } : {}),
+                isUploading: false,
+                uploadFailed: false
+              };
+            });
+
+          uploadedImagesRef.current = applyRefUpdates(uploadedImagesRef.current);
+          setUploadedImages((prev) => {
+            const next = applyRefUpdates(prev);
+            uploadedImagesRef.current = next;
+            return next;
+          });
+        } catch (imgErr) {
+          console.warn("Background pre-upload ref image error:", imgErr);
+          if (sessionAtStart !== modalSessionIdRef.current) return;
+          const failedIds = new Set(uploadEntries.map((e) => e.imgItem.id));
+          const markRefFailed = (list) =>
+            list.map((entry) =>
+              typeof entry === 'object' && entry?.id && failedIds.has(entry.id)
+                ? { ...entry, isUploading: false, uploadFailed: true }
+                : entry
             );
-          } catch (imgErr) {
-            console.warn("Background pre-upload ref image error:", imgErr);
-            if (sessionAtStart !== modalSessionIdRef.current) return;
-            setUploadedImages((prev) =>
-              prev.map((entry) =>
-                typeof entry === 'object' && entry.id === imgItem.id
-                  ? { ...entry, isUploading: false, uploadFailed: true }
-                  : entry
-              )
-            );
-          } finally {
+          uploadedImagesRef.current = markRefFailed(uploadedImagesRef.current);
+          setUploadedImages((prev) => {
+            const next = markRefFailed(prev);
+            uploadedImagesRef.current = next;
+            return next;
+          });
+        } finally {
+          uploadEntries.forEach(({ imgItem }) => {
             inFlightRefUploadsRef.current.delete(imgItem.id);
-          }
-        })();
-        inFlightRefUploadsRef.current.set(imgItem.id, uploadPromise);
+          });
+        }
+      })();
+
+      uploadEntries.forEach(({ imgItem }) => {
+        inFlightRefUploadsRef.current.set(imgItem.id, batchPromise);
       });
     } catch (err) {
       console.error("Reference image upload error:", err);
@@ -3946,30 +4316,170 @@ const App = () => {
 
   const handleSlipUpload = async (files) => {
     if (!files || files.length === 0) return;
-    setIsSaving(true);
     try {
       const fileList = Array.from(files);
+      const slipFolderId = getFolderIdByType('slips');
+      const canPreUploadSlip = Boolean(GOOGLE_SCRIPT_URL && slipFolderId);
+      const sessionAtStart = modalSessionIdRef.current;
+      const projectPrefix = editingId || currentId || 'project';
       const newSlips = [];
+      const uploadEntries = [];
+
       for (let i = 0; i < fileList.length; i++) {
         const file = fileList[i];
         if (!file.type || !file.type.startsWith('image/')) continue;
-        const base64Data = await compressImage(file, { maxWidth: 1024, quality: 0.78 });
-        newSlips.push({
-          id: `slip_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`,
-          url: base64Data,
-          name: file.name,
-          createdAt: new Date().toISOString()
-        });
+        const slipId = `slip_${makeShortDriveId()}`;
+        if (GOOGLE_SCRIPT_URL) {
+          const objectUrl = URL.createObjectURL(file);
+          createdPreviewUrlsRef.current.add(objectUrl);
+          pendingSlipFilesRef.current.set(slipId, file);
+          const slipItem = {
+            id: slipId,
+            url: objectUrl,
+            localPreview: objectUrl,
+            name: file.name,
+            createdAt: new Date().toISOString(),
+            isUploading: canPreUploadSlip,
+            uploadFailed: false
+          };
+          newSlips.push(slipItem);
+          uploadEntries.push({
+            slipItem,
+            file,
+            itemId: slipId,
+            fileName: buildIdDriveFileName({
+              id: projectPrefix,
+              part: 'slip',
+              itemId: slipId,
+              originalName: file.name,
+              mimeType: file.type
+            })
+          });
+        } else {
+          const base64Data = await compressImage(file, { maxWidth: 1024, quality: 0.78 });
+          newSlips.push({
+            id: slipId,
+            url: base64Data,
+            localPreview: base64Data,
+            name: file.name,
+            createdAt: new Date().toISOString(),
+            isUploading: false,
+            uploadFailed: false
+          });
+        }
       }
-      if (newSlips.length > 0) {
-        setUploadedSlips(prev => [...prev, ...newSlips]);
+
+      if (newSlips.length === 0) return;
+
+      uploadedSlipsRef.current = [...uploadedSlipsRef.current, ...newSlips];
+      setUploadedSlips((prev) => {
+        const next = [...prev, ...newSlips];
+        uploadedSlipsRef.current = next;
+        return next;
+      });
+
+      if (!canPreUploadSlip) {
         showToast(`เพิ่มสลิป ${newSlips.length} รูปเรียบร้อย`, 'success');
+        return;
       }
+
+      const batchPromise = (async () => {
+        try {
+          const uploadedList = await uploadMediaBatchToDrive({
+            entries: uploadEntries,
+            folderId: slipFolderId,
+            prefix: 'slip',
+            entityId: projectPrefix,
+            part: 'slip'
+          });
+
+          const updatesById = new Map();
+          const currentSlipIds = new Set(
+            (Array.isArray(uploadedSlipsRef.current) ? uploadedSlipsRef.current : [])
+              .map((s) => (typeof s === 'object' ? s?.id : null))
+              .filter(Boolean)
+          );
+
+          uploadEntries.forEach(({ slipItem }, idx) => {
+            const uploaded = uploadedList[idx];
+            const finalUrl = uploaded?.fileId
+              ? `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`
+              : (uploaded?.imageUrl || uploaded?.url || '');
+            if (!finalUrl || finalUrl.startsWith('data:image') || finalUrl.startsWith('blob:')) {
+              updatesById.set(slipItem.id, { failed: true });
+              return;
+            }
+            if (sessionAtStart !== modalSessionIdRef.current || !currentSlipIds.has(slipItem.id)) {
+              if (uploaded?.fileId) deleteDriveFileSilently(uploaded.fileId);
+              pendingSlipFilesRef.current.delete(slipItem.id);
+              return;
+            }
+            if (uploaded?.fileId) {
+              pendingPreUploadedSlipIdsRef.current.add(uploaded.fileId);
+            }
+            pendingSlipFilesRef.current.delete(slipItem.id);
+            updatesById.set(slipItem.id, {
+              url: finalUrl,
+              fileId: uploaded?.fileId || null,
+              failed: false
+            });
+          });
+
+          if (sessionAtStart !== modalSessionIdRef.current || updatesById.size === 0) return;
+
+          const applySlipUpdates = (list) =>
+            list.map((entry) => {
+              if (typeof entry !== 'object' || !entry?.id || !updatesById.has(entry.id)) {
+                return entry;
+              }
+              const upd = updatesById.get(entry.id);
+              if (upd.failed) {
+                return { ...entry, isUploading: false, uploadFailed: true };
+              }
+              return {
+                ...entry,
+                url: upd.url,
+                ...(upd.fileId ? { fileId: upd.fileId } : {}),
+                isUploading: false,
+                uploadFailed: false
+              };
+            });
+
+          uploadedSlipsRef.current = applySlipUpdates(uploadedSlipsRef.current);
+          setUploadedSlips((prev) => {
+            const next = applySlipUpdates(prev);
+            uploadedSlipsRef.current = next;
+            return next;
+          });
+        } catch (slipErr) {
+          console.warn("Background pre-upload slip error:", slipErr);
+          if (sessionAtStart !== modalSessionIdRef.current) return;
+          const failedIds = new Set(uploadEntries.map((e) => e.slipItem.id));
+          const markSlipFailed = (list) =>
+            list.map((entry) =>
+              typeof entry === 'object' && entry?.id && failedIds.has(entry.id)
+                ? { ...entry, isUploading: false, uploadFailed: true }
+                : entry
+            );
+          uploadedSlipsRef.current = markSlipFailed(uploadedSlipsRef.current);
+          setUploadedSlips((prev) => {
+            const next = markSlipFailed(prev);
+            uploadedSlipsRef.current = next;
+            return next;
+          });
+        } finally {
+          uploadEntries.forEach(({ slipItem }) => {
+            inFlightSlipUploadsRef.current.delete(slipItem.id);
+          });
+        }
+      })();
+
+      uploadEntries.forEach(({ slipItem }) => {
+        inFlightSlipUploadsRef.current.set(slipItem.id, batchPromise);
+      });
     } catch (err) {
       console.error("Slip upload error:", err);
       showToast('เกิดข้อผิดพลาดในการอัปโหลดสลิป', 'error');
-    } finally {
-      setIsSaving(false);
     }
   };
 
@@ -4170,7 +4680,8 @@ const App = () => {
   // --- Helper & Part-Time Payroll State & Sync ---
   const [helperPayrollBundle, setHelperPayrollBundle] = useState({
     ledgerEntries: [],
-    remoteProjectWages: []
+    remoteProjectWages: [],
+    remoteWorkWages: []
   });
   const [localStaffDirectory, setLocalStaffDirectory] = useState([]);
 
@@ -4267,16 +4778,33 @@ const App = () => {
       });
   }, [helperStaffOptions]);
 
+  const workAssignStaffOptions = useMemo(() => {
+    return helperStaffComboboxOptions.map((opt) => ({
+      id: opt.id,
+      value: opt.id,
+      label: opt.label,
+      badge: opt.badge,
+      keywords: opt.keywords,
+      raw: opt.raw
+    }));
+  }, [helperStaffComboboxOptions]);
+
   const canAccessHelperPayroll = Boolean(
     isLoggedIn && (rolePermissions.canManageCash || rolePermissions.canEditPricing)
   );
 
   const refreshHelperPayroll = useCallback(() => {
     if (!canAccessHelperPayroll) {
-      return Promise.resolve({ ledgerEntries: [], remoteProjectWages: [] });
+      return Promise.resolve({ ledgerEntries: [], remoteProjectWages: [], remoteWorkWages: [] });
     }
     return loadHelperPayrollBundleLocalFirst((data) => {
-      if (data) setHelperPayrollBundle(data);
+      if (data) {
+        setHelperPayrollBundle({
+          ledgerEntries: Array.isArray(data.ledgerEntries) ? data.ledgerEntries : [],
+          remoteProjectWages: Array.isArray(data.remoteProjectWages) ? data.remoteProjectWages : [],
+          remoteWorkWages: Array.isArray(data.remoteWorkWages) ? data.remoteWorkWages : []
+        });
+      }
     }).then((finalData) => {
       if (Array.isArray(finalData?.remoteProjectWages) && finalData.remoteProjectWages.length > 0) {
         const remoteStatusById = new Map();
@@ -4322,7 +4850,7 @@ const App = () => {
 
   useEffect(() => {
     if (!canAccessHelperPayroll) {
-      setHelperPayrollBundle({ ledgerEntries: [], remoteProjectWages: [] });
+      setHelperPayrollBundle({ ledgerEntries: [], remoteProjectWages: [], remoteWorkWages: [] });
       return;
     }
     refreshHelperPayroll();
@@ -4676,16 +5204,22 @@ const App = () => {
     modalSessionIdRef.current += 1;
     if (didSave === true) {
       pendingPreUploadedFileIdsRef.current.clear();
+      pendingPreUploadedSlipIdsRef.current.clear();
     } else {
       cleanupPendingPreUploads(false);
     }
     removedRefIdsRef.current.clear();
     inFlightRefUploadsRef.current.clear();
+    inFlightSlipUploadsRef.current.clear();
+    pendingRefFilesRef.current.clear();
+    pendingSlipFilesRef.current.clear();
+    revokeCreatedPreviewUrls();
     refDragCounterRef.current = 0;
     slipDragCounterRef.current = 0;
     setIsDraggingRef(false);
     setIsDraggingSlip(false);
     setProjectFormError('');
+    setIsProductPickerOpen(false);
     setIsModalClosing(true);
     setTimeout(() => {
       setIsAddModalOpen(false);
@@ -4752,7 +5286,7 @@ const App = () => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (e.defaultPrevented) return;
-        if (isAddModalCloseConfirmOpen) return;
+        if (isAddModalCloseConfirmOpen || isProductPickerOpen) return;
         if (selectedVenueForModal) setSelectedVenueForModal(null);
         else if (isVenueDirectoryOpen) setIsVenueDirectoryOpen(false);
         else if (shareData) setShareData(null);
@@ -4766,6 +5300,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     isAddModalCloseConfirmOpen,
+    isProductPickerOpen,
     selectedVenueForModal,
     isVenueDirectoryOpen,
     shareData,
@@ -4816,10 +5351,17 @@ const App = () => {
     cleanupPendingPreUploads(false);
     removedRefIdsRef.current.clear();
     inFlightRefUploadsRef.current.clear();
+    inFlightSlipUploadsRef.current.clear();
+    pendingRefFilesRef.current.clear();
+    pendingSlipFilesRef.current.clear();
+    revokeCreatedPreviewUrls();
     markAddModalClean();
+    const normalizedActivityId = typeof activityOrId === 'string' ? activityOrId.trim() : '';
     const activity =
       typeof activityOrId === 'string'
-        ? allActivities.find((a) => String(a.id) === String(activityOrId)) || null
+        ? (normalizedActivityId
+            ? allActivities.find((a) => String(a.id) === normalizedActivityId) || { id: normalizedActivityId }
+            : null)
         : (activityOrId?.id && !activityOrId.category
             ? allActivities.find((a) => String(a.id) === String(activityOrId.id)) || activityOrId
             : activityOrId);
@@ -4863,9 +5405,28 @@ const App = () => {
         : (activity.image ? [activity.image] : []);
       setUploadedImages(rawImages); 
       setUploadedSlips(Array.isArray(activity.slips) ? activity.slips : (activity.slip ? [activity.slip] : [])); 
+      setProjectWorkAssignments([]);
       
       // JIT on-demand fetch of full single-project details, images & slips if opened
       if (activity.id) {
+        loadProjectWorkAssignments(activity.id, (rows) => {
+          if (reqId !== openModalReqIdRef.current) return;
+          setProjectWorkAssignments(Array.isArray(rows) ? rows : []);
+        })
+          .then((rows) => {
+            if (reqId !== openModalReqIdRef.current) return;
+            setProjectWorkAssignments(Array.isArray(rows) ? rows : []);
+          })
+          .catch(() => {
+            if (reqId === openModalReqIdRef.current) setProjectWorkAssignments([]);
+          });
+        loadTutorialsLocalFirst((rows) => {
+          if (Array.isArray(rows)) setWorkHubTutorials(rows);
+        }).catch(() => {});
+        loadProductsLocalFirst((rows) => {
+          if (Array.isArray(rows)) setCatalogProducts(rows);
+        }).catch(() => {});
+
         fetchProjectDetailOnDemand(activity.id).then((detail) => {
           if (reqId !== openModalReqIdRef.current || !detail) return;
           if (addModalGuardStateRef.current.hasUnsavedChanges) return;
@@ -5050,6 +5611,13 @@ const App = () => {
       setDepositAmount(0); 
       setDealStatus(dealStatuses.length > 0 ? dealStatuses[0].value : ''); 
       setTransportStatus(transportStatuses.length > 0 ? transportStatuses[0].value : '');
+      setProjectWorkAssignments([]);
+      loadTutorialsLocalFirst((rows) => {
+        if (Array.isArray(rows)) setWorkHubTutorials(rows);
+      }).catch(() => {});
+      loadProductsLocalFirst((rows) => {
+        if (Array.isArray(rows)) setCatalogProducts(rows);
+      }).catch(() => {});
     }
     setSyncSupportToCashVault(true);
     setSyncExpensesToWarehouse(true);
@@ -5136,7 +5704,9 @@ const App = () => {
       }
     }
 
-    const preserveExistingPricing = Boolean(editingId && existingProject && !rolePermissions.canEditPricing);
+    const preserveExistingPricing = Boolean(
+      editingId && existingProject && typeof rolePermissions !== 'undefined' && !rolePermissions.canEditPricing
+    );
     const normalizedExpenses = preserveExistingPricing
       ? (Array.isArray(existingProject.expenses) ? existingProject.expenses : [])
       : (Array.isArray(expenses) ? expenses : []).map((ex) => {
@@ -5149,6 +5719,12 @@ const App = () => {
             settlementId: cleanHelperStaffId ? (ex?.settlementId ?? ex?.settlement_id ?? null) : null
           };
         });
+
+    const safeWorkAssignTotal =
+      typeof projectWorkAssignments !== 'undefined' &&
+      typeof sumActiveWorkAssignmentsCost === 'function'
+        ? sumActiveWorkAssignmentsCost(projectWorkAssignments)
+        : 0;
 
     const activityData = {
       id: finalId, // [MODIFIED] ใช้ finalId ที่ผ่านการตรวจสอบแล้วว่าไม่ชนแน่นอน
@@ -5179,6 +5755,7 @@ const App = () => {
       dealStatus: dealStatus,
       transportStatus: transportStatus,
       expenses: normalizedExpenses,
+      workAssignmentsTotal: safeWorkAssignTotal,
       customerSupport: preserveExistingPricing ? (Array.isArray(existingProject.customerSupport) ? existingProject.customerSupport : []) : customerSupportItems,
       note: note,
       recipient: recipientName,
@@ -5199,16 +5776,27 @@ const App = () => {
       slips: uploadedSlips
     };
 
-    const hasBase64Item = (list) =>
+    const isPendingMediaUrl = (u) =>
+      typeof u === 'string' && (u.startsWith('data:image') || u.startsWith('blob:'));
+
+    const hasPendingMediaItem = (list) =>
       Array.isArray(list) &&
       list.some((entry) => {
         const u = typeof entry === 'object' ? entry?.url : entry;
-        return typeof u === 'string' && u.startsWith('data:image');
+        return isPendingMediaUrl(u);
       });
 
-    // Wait for any background pre-uploads that are still in flight before finalizing
-    if (typeof inFlightRefUploadsRef !== 'undefined' && inFlightRefUploadsRef.current?.size > 0) {
-      await Promise.allSettled(Array.from(inFlightRefUploadsRef.current.values()));
+    // Wait for any background pre-uploads (reference images & slips) that are still in flight before finalizing
+    const inFlightPromises = [
+      ...(typeof inFlightRefUploadsRef !== 'undefined' && inFlightRefUploadsRef.current?.size > 0
+        ? Array.from(new Set(inFlightRefUploadsRef.current.values()))
+        : []),
+      ...(typeof inFlightSlipUploadsRef !== 'undefined' && inFlightSlipUploadsRef.current?.size > 0
+        ? Array.from(new Set(inFlightSlipUploadsRef.current.values()))
+        : [])
+    ];
+    if (inFlightPromises.length > 0) {
+      await Promise.allSettled(inFlightPromises);
     }
 
     const sanitizePersistedImageEntry = (entry) => {
@@ -5225,105 +5813,244 @@ const App = () => {
     activityData.images = latestImages;
     activityData.image = latestImages.length > 0 ? (typeof latestImages[0] === 'object' ? latestImages[0].url : latestImages[0]) : null;
 
+    const rawLatestSlips =
+      typeof uploadedSlipsRef !== 'undefined' && Array.isArray(uploadedSlipsRef.current)
+        ? uploadedSlipsRef.current
+        : (Array.isArray(uploadedSlips) ? uploadedSlips : []);
+    const latestSlips = rawLatestSlips.map(sanitizePersistedImageEntry);
+    activityData.slips = latestSlips;
+
+    // Delete any pre-uploaded slip fileIds that the user removed before saving
+    if (pendingPreUploadedSlipIdsRef.current.size > 0) {
+      const activeSlipFileIds = new Set(
+        latestSlips
+          .map((entry) => {
+            if (typeof entry === 'object' && entry?.fileId) return entry.fileId;
+            const u = typeof entry === 'object' ? entry?.url : entry;
+            return getFileId(u);
+          })
+          .filter(Boolean)
+      );
+      Array.from(pendingPreUploadedSlipIdsRef.current).forEach((fileId) => {
+        if (!activeSlipFileIds.has(fileId)) {
+          pendingPreUploadedSlipIdsRef.current.delete(fileId);
+          deleteDriveFileSilently(fileId);
+        }
+      });
+    }
+
     if (GOOGLE_SCRIPT_URL) {
       try {
-        // Upload any remaining base64 reference images to Google Drive reference folder (fallback if pre-upload wasn't done or failed)
+        // Upload any remaining pending reference images to Google Drive reference folder in ONE batch
         let finalImages = [...latestImages];
-        if (hasBase64Item(finalImages)) {
+        if (hasPendingMediaItem(finalImages)) {
           const refFolderId = getFolderIdByType('reference');
           if (!refFolderId) {
             showToast('กรุณาตั้งค่าโฟลเดอร์ Google Drive สำหรับรูปภาพอ้างอิงก่อนบันทึก', 'error');
             setIsSaving(false);
             return;
           }
+          const pendingRefBatch = [];
           for (let i = 0; i < finalImages.length; i++) {
             const itemImg = finalImages[i];
             const imgUrl = typeof itemImg === 'object' ? itemImg.url : itemImg;
-            if (typeof imgUrl === 'string' && imgUrl.startsWith('data:image')) {
-              let uploadedLink = null;
-              let uploadedFileId = null;
-              try {
-                const uploaded = await uploadReferenceDataUrlToDrive(imgUrl, activityData.id, i);
-                if (uploaded) {
-                  uploadedLink = uploaded.url;
-                  uploadedFileId = uploaded.fileId;
-                }
-              } catch (imgErr) {
-                console.warn("Upload ref image to Drive error:", imgErr);
+            if (isPendingMediaUrl(imgUrl)) {
+              const itemId =
+                typeof itemImg === 'object' && itemImg?.id ? itemImg.id : `ref_${makeShortDriveId()}`;
+              let fileOrBlob = pendingRefFilesRef.current.get(itemId) || null;
+              if (!fileOrBlob && imgUrl.startsWith('data:image')) {
+                fileOrBlob = dataUrlToBlob(imgUrl);
               }
-              if (!uploadedLink || uploadedLink.startsWith('data:image')) {
-                showToast('อัปโหลดรูปภาพอ้างอิงขึ้น Google Drive ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+              if (!fileOrBlob) {
+                showToast('อัปโหลดรูปภาพอ้างอิงขึ้น Google Drive ไม่สำเร็จ กรุณาเลือกรูปภาพใหม่อีกครั้ง', 'error');
                 setIsSaving(false);
                 return;
               }
-              finalImages[i] = typeof itemImg === 'object' 
-                ? { ...itemImg, url: uploadedLink, ...(uploadedFileId ? { fileId: uploadedFileId } : {}) }
-                : uploadedLink;
+              pendingRefBatch.push({
+                index: i,
+                item: itemImg,
+                itemId,
+                file: fileOrBlob,
+                fileName: buildIdDriveFileName({
+                  id: activityData.id,
+                  part: 'ref',
+                  itemId,
+                  originalName: fileOrBlob.name || (typeof itemImg === 'object' ? itemImg.name : '') || '',
+                  mimeType: fileOrBlob.type || ''
+                })
+              });
             }
           }
+          if (pendingRefBatch.length > 0) {
+            try {
+              const uploadedRefs = await uploadMediaBatchToDrive({
+                entries: pendingRefBatch,
+                folderId: refFolderId,
+                prefix: 'ref',
+                entityId: activityData.id,
+                part: 'ref'
+              });
+              pendingRefBatch.forEach((entry, idx) => {
+                const uploaded = uploadedRefs[idx];
+                const uploadedLink = uploaded?.fileId
+                  ? `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`
+                  : (uploaded?.imageUrl || uploaded?.url || '');
+                const uploadedFileId = uploaded?.fileId || null;
+                if (uploadedLink && !isPendingMediaUrl(uploadedLink)) {
+                  pendingRefFilesRef.current.delete(entry.itemId);
+                  if (uploadedFileId) {
+                    pendingPreUploadedFileIdsRef.current.add(uploadedFileId);
+                  }
+                  finalImages[entry.index] = typeof entry.item === 'object'
+                    ? { ...entry.item, url: uploadedLink, ...(uploadedFileId ? { fileId: uploadedFileId } : {}) }
+                    : uploadedLink;
+                }
+              });
+            } catch (imgErr) {
+              console.warn("Upload ref images to Drive error:", imgErr);
+              showToast('อัปโหลดรูปภาพอ้างอิงขึ้น Google Drive ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+              setIsSaving(false);
+              return;
+            }
+          }
+          if (hasPendingMediaItem(finalImages)) {
+            showToast('อัปโหลดรูปภาพอ้างอิงขึ้น Google Drive ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+            setIsSaving(false);
+            return;
+          }
+          uploadedImagesRef.current = finalImages;
           setUploadedImages(finalImages);
           activityData.images = finalImages;
           activityData.image = finalImages.length > 0 ? (typeof finalImages[0] === 'object' ? finalImages[0].url : finalImages[0]) : null;
         }
 
-        // Upload any base64 slips to Google Drive slips folder (strictly forbid Base64 leak into DB)
-        let finalSlips = Array.isArray(uploadedSlips) ? [...uploadedSlips] : [];
-        if (hasBase64Item(finalSlips)) {
+        // Upload any remaining pending slips to Google Drive slips folder in ONE batch (strictly forbid blob:/Base64 leak into DB)
+        let finalSlips = [...latestSlips];
+        if (hasPendingMediaItem(finalSlips)) {
           const slipFolderId = getFolderIdByType('slips');
           if (!slipFolderId) {
             showToast('กรุณาตั้งค่าโฟลเดอร์ Google Drive สำหรับสลิปโอนเงินก่อนบันทึก', 'error');
             setIsSaving(false);
             return;
           }
+          const pendingSlipBatch = [];
           for (let i = 0; i < finalSlips.length; i++) {
             const itemSlip = finalSlips[i];
             const slipUrl = typeof itemSlip === 'object' ? itemSlip.url : itemSlip;
-            if (typeof slipUrl === 'string' && slipUrl.startsWith('data:image')) {
-              const mimeType = slipUrl.split(',')[0].match(/:(.*?);/)?.[1] || 'image/jpeg';
-              const rawBase64 = slipUrl.substring(slipUrl.indexOf(',') + 1);
-              const fileName = `slip_${activityData.id}_${Date.now()}_${i + 1}.jpg`;
-              let uploadedSlipLink = null;
-              let uploadedSlipFileId = null;
-              try {
-                const uploadRes = await fetch(GOOGLE_SCRIPT_URL, {
-                  method: 'POST',
-                  headers: { "Content-Type": "text/plain;charset=utf-8" },
-                  body: JSON.stringify({
-                    action: 'uploadAsset',
-                    data: {
-                      folderId: slipFolderId,
-                      fileData: rawBase64,
-                      fileName: fileName,
-                      mimeType: mimeType
-                    }
-                  })
-                });
-                const resJson = await uploadRes.json();
-                if (resJson.status === 'success' && (resJson.url || resJson.fileId)) {
-                  uploadedSlipFileId = resJson.fileId || null;
-                  uploadedSlipLink = resJson.fileId 
-                    ? `https://drive.google.com/uc?export=view&id=${resJson.fileId}`
-                    : resJson.url;
-                }
-              } catch (slipErr) {
-                console.warn("Upload slip to Drive error:", slipErr);
+            if (isPendingMediaUrl(slipUrl)) {
+              const slipId =
+                typeof itemSlip === 'object' && itemSlip?.id ? itemSlip.id : `slip_${makeShortDriveId()}`;
+              let fileOrBlob = pendingSlipFilesRef.current.get(slipId) || null;
+              if (!fileOrBlob && slipUrl.startsWith('data:image')) {
+                fileOrBlob = dataUrlToBlob(slipUrl);
               }
-              if (!uploadedSlipLink || uploadedSlipLink.startsWith('data:image')) {
-                showToast('อัปโหลดสลิปโอนเงินขึ้น Google Drive ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+              if (!fileOrBlob) {
+                showToast('อัปโหลดสลิปโอนเงินขึ้น Google Drive ไม่สำเร็จ กรุณาเลือกสลิปใหม่อีกครั้ง', 'error');
                 setIsSaving(false);
                 return;
               }
-              finalSlips[i] = typeof itemSlip === 'object' 
-                ? { ...itemSlip, url: uploadedSlipLink, ...(uploadedSlipFileId ? { fileId: uploadedSlipFileId } : {}) }
-                : uploadedSlipLink;
+              pendingSlipBatch.push({
+                index: i,
+                item: itemSlip,
+                itemId: slipId,
+                file: fileOrBlob,
+                fileName: buildIdDriveFileName({
+                  id: activityData.id,
+                  part: 'slip',
+                  itemId: slipId,
+                  originalName: fileOrBlob.name || (typeof itemSlip === 'object' ? itemSlip.name : '') || '',
+                  mimeType: fileOrBlob.type || ''
+                })
+              });
             }
           }
+          if (pendingSlipBatch.length > 0) {
+            try {
+              const uploadedSlipsRes = await uploadMediaBatchToDrive({
+                entries: pendingSlipBatch,
+                folderId: slipFolderId,
+                prefix: 'slip',
+                entityId: activityData.id,
+                part: 'slip'
+              });
+              pendingSlipBatch.forEach((entry, idx) => {
+                const uploaded = uploadedSlipsRes[idx];
+                const uploadedSlipLink = uploaded?.fileId
+                  ? `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`
+                  : (uploaded?.imageUrl || uploaded?.url || '');
+                const uploadedSlipFileId = uploaded?.fileId || null;
+                if (uploadedSlipLink && !isPendingMediaUrl(uploadedSlipLink)) {
+                  pendingSlipFilesRef.current.delete(entry.itemId);
+                  if (uploadedSlipFileId) {
+                    pendingPreUploadedSlipIdsRef.current.add(uploadedSlipFileId);
+                  }
+                  finalSlips[entry.index] = typeof entry.item === 'object'
+                    ? { ...entry.item, url: uploadedSlipLink, ...(uploadedSlipFileId ? { fileId: uploadedSlipFileId } : {}) }
+                    : uploadedSlipLink;
+                }
+              });
+            } catch (slipErr) {
+              console.warn("Upload slips to Drive error:", slipErr);
+              showToast('อัปโหลดสลิปโอนเงินขึ้น Google Drive ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+              setIsSaving(false);
+              return;
+            }
+          }
+          if (hasPendingMediaItem(finalSlips)) {
+            showToast('อัปโหลดสลิปโอนเงินขึ้น Google Drive ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+            setIsSaving(false);
+            return;
+          }
+          uploadedSlipsRef.current = finalSlips;
           setUploadedSlips(finalSlips);
           activityData.slips = finalSlips;
         }
 
         // 1. บันทึกลง Supabase และ IndexedDB แบบ Realtime
         await saveProjectSync(activityData);
+
+        // 1.5 บันทึกใบมอบหมายงานชั่วคราว (Section 3.3B) สำหรับโปรเจกต์ใหม่ที่เพิ่งสร้าง
+        if (
+          !editingId &&
+          typeof projectWorkAssignments !== 'undefined' &&
+          Array.isArray(projectWorkAssignments) &&
+          projectWorkAssignments.length > 0 &&
+          typeof createWorkAssignment === 'function'
+        ) {
+          const fallbackAssignedDate =
+            typeof getNowDateString === 'function'
+              ? getNowDateString()
+              : new Date().toISOString().slice(0, 10);
+          const creatorId =
+            typeof userProfile !== 'undefined' && userProfile
+              ? (resolveCurrentStaffId(userProfile, localStaffDirectory) || userProfile.id || userProfile.staffCode || userProfile.name || null)
+              : null;
+          const draftResults = await Promise.allSettled(
+            projectWorkAssignments.map((draft) =>
+              createWorkAssignment({
+                project_id: finalId,
+                tutorial_id: draft?.tutorial_id || null,
+                title: draft?.title || '',
+                description: draft?.description || '',
+                steps_snapshot: Array.isArray(draft?.steps_snapshot) ? draft.steps_snapshot : [],
+                media_snapshot: Array.isArray(draft?.media_snapshot) ? draft.media_snapshot : [],
+                assignee_staff_id: draft?.assignee_staff_id || null,
+                assigned_date: draft?.assigned_date || fallbackAssignedDate,
+                deadline_at: draft?.deadline_at || null,
+                quantity: Number(draft?.quantity || 1),
+                unit_label: draft?.unit_label || 'ชิ้น',
+                unit_rate: Number(draft?.unit_rate || 0),
+                created_by: creatorId || undefined
+              })
+            )
+          );
+          const savedDrafts = draftResults
+            .filter((r) => r.status === 'fulfilled' && r.value)
+            .map((r) => r.value);
+          if (savedDrafts.length > 0 && typeof setProjectWorkAssignments === 'function') {
+            setProjectWorkAssignments(savedDrafts);
+          }
+        }
 
         // 2. Seamless Bridge: ซิงก์ธนบัตรสนับสนุนศิลปิน / รายการซื้อของเข้ากระเป๋าคลังอัตโนมัติ (Idempotent)
         let syncedNotesMsg = '';
@@ -5382,7 +6109,7 @@ const App = () => {
         showToast("เกิดข้อผิดพลาดในการเชื่อมต่อ: " + safeErrMsg, 'error');
       }
     } else {
-      if (hasBase64Item(latestImages) || hasBase64Item(uploadedSlips)) {
+      if (hasPendingMediaItem(latestImages) || hasPendingMediaItem(latestSlips)) {
         showToast('กรุณาตั้งค่าระบบอัปโหลดรูปภาพ Google Drive ก่อนบันทึกรูปภาพหรือสลิป', 'error');
         setIsSaving(false);
         return;
@@ -5540,6 +6267,108 @@ const App = () => {
     });
   };
 
+  const handleApplyProductSelection = async (result) => {
+    if (!result) return;
+    const incomingExpenses = Array.isArray(result.expenseRows)
+      ? result.expenseRows.map((row) => ({
+          ...row,
+          id: row?.id || makeClientUuid()
+        }))
+      : [];
+    const incomingWorks = Array.isArray(result.workAssignmentPayloads)
+      ? result.workAssignmentPayloads
+      : [];
+    const incomingQuotation = result.quotationRow || null;
+    const incomingBanknoteNote = String(result.banknoteSummaryNote || '').trim();
+
+    if (incomingExpenses.length > 0 && rolePermissions.canEditPricing) {
+      setExpenses((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const isSingleBlankRow =
+          list.length === 1 &&
+          !String(list[0]?.category || '').trim() &&
+          !String(list[0]?.detail || '').trim() &&
+          !(Number(list[0]?.price) > 0);
+        return isSingleBlankRow ? [...incomingExpenses] : [...list, ...incomingExpenses];
+      });
+    }
+
+    if (incomingQuotation && rolePermissions.canEditPricing) {
+      setQuotationItems((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const isSingleBlankRow =
+          list.length === 1 &&
+          !String(list[0]?.category || '').trim() &&
+          !String(list[0]?.detail || '').trim() &&
+          !(Number(list[0]?.price) > 0);
+        return isSingleBlankRow ? [incomingQuotation] : [...list, incomingQuotation];
+      });
+    }
+
+    if (incomingBanknoteNote) {
+      setNote((prev) =>
+        prev?.includes(incomingBanknoteNote)
+          ? prev
+          : (prev ? `${prev}\n${incomingBanknoteNote}` : incomingBanknoteNote)
+      );
+    }
+
+    let addedWorkCount = 0;
+    if (incomingWorks.length > 0 && rolePermissions.canManageTasks) {
+      const creatorId = resolveCurrentStaffId(userProfile, localStaffDirectory) || null;
+      if (!editingId) {
+        const baseTs = Date.now();
+        const draftRows = incomingWorks.map((payload, idx) => ({
+          ...payload,
+          id: `local-${baseTs}-${idx}`,
+          is_local_draft: true,
+          status: payload?.assignee_staff_id ? 'assigned' : 'open',
+          effective_amount: Number(payload?.quantity || 1) * Number(payload?.unit_rate || 0),
+          total_amount: Number(payload?.quantity || 1) * Number(payload?.unit_rate || 0),
+          created_by: creatorId
+        }));
+        setProjectWorkAssignments((prev) => [...(Array.isArray(prev) ? prev : []), ...draftRows]);
+        addedWorkCount = draftRows.length;
+      } else {
+        const settled = await Promise.allSettled(
+          incomingWorks.map((payload) =>
+            createWorkAssignment({
+              ...payload,
+              project_id: String(editingId),
+              created_by: creatorId || undefined
+            })
+          )
+        );
+        const createdRows = settled
+          .filter((r) => r.status === 'fulfilled' && r.value)
+          .map((r) => r.value);
+        if (createdRows.length > 0) {
+          setProjectWorkAssignments((prev) => [...(Array.isArray(prev) ? prev : []), ...createdRows]);
+        }
+        addedWorkCount = createdRows.length;
+        const failedCount = settled.length - createdRows.length;
+        if (failedCount > 0) {
+          showToast(
+            `เพิ่มรายการจากสินค้า "${result.product?.name || 'สินค้า'}" บางส่วนสำเร็จ (มอบหมายงานไม่สำเร็จ ${failedCount} รายการ)`,
+            'warning'
+          );
+          return;
+        }
+      }
+    }
+
+    const expCount = rolePermissions.canEditPricing
+      ? (result.summary?.expenseCount ?? incomingExpenses.length)
+      : 0;
+    const workCount = rolePermissions.canManageTasks
+      ? (addedWorkCount || result.summary?.workCount || 0)
+      : 0;
+    showToast(
+      `เพิ่มรายการจากสินค้า "${result.product?.name || 'สินค้า'}" แล้ว (รายจ่าย ${expCount} รายการ, มอบหมายงาน ${workCount} งาน)`,
+      'success'
+    );
+  };
+
   const handleAddQuotationItem = () => {
     if (!rolePermissions.canEditPricing) return;
     setQuotationItems([...quotationItems, { category: '', detail: '', quantity: 1, unitPrice: 0, price: 0, date: getNowDateString() }]); // [MODIFIED] Add with qty and date
@@ -5693,9 +6522,16 @@ const App = () => {
             const itemSupport = expSupport > 0 ? expSupport : (parseFloat(item.customerSupportTotal || item.customer_support_total) || 0);
 
             const expExpenses = item.expenses && item.expenses.length > 0
-              ? item.expenses.reduce((sum, ex) => sum + (parseFloat(ex.price) || ((parseFloat(ex.unitPrice) || 0) * (parseFloat(ex.quantity) || 1)) || 0), 0)
+              ? item.expenses
+                  .filter((ex) => !ex?.is_voided)
+                  .reduce((sum, ex) => sum + (parseFloat(ex.price) || ((parseFloat(ex.unitPrice) || 0) * (parseFloat(ex.quantity) || 1)) || 0), 0)
               : 0;
-            const itemExpenses = expExpenses > 0 ? expExpenses : (parseFloat(item.totalExpenses || item.total_expenses) || 0);
+            const dbTotalExpenses = parseFloat(item.totalExpenses || item.total_expenses) || 0;
+            const workAssignCost = Number(item.workAssignmentsTotal ?? item.work_assignments_total) || 0;
+            const itemExpenses =
+              item.workAssignmentsTotal !== undefined
+                ? expExpenses + workAssignCost
+                : (dbTotalExpenses > expExpenses ? dbTotalExpenses : (expExpenses > 0 ? expExpenses : dbTotalExpenses));
 
             const itemProfit = itemRevenue - itemExpenses;
             const itemReceivable = itemRevenue + itemSupport;
@@ -5972,9 +6808,16 @@ const App = () => {
                       const itemSupport = expSupport > 0 ? expSupport : (parseFloat(item.customerSupportTotal || item.customer_support_total) || 0);
 
                       const expExpenses = item.expenses && item.expenses.length > 0
-                        ? item.expenses.reduce((sum, ex) => sum + (parseFloat(ex.price) || ((parseFloat(ex.unitPrice) || 0) * (parseFloat(ex.quantity) || 1)) || 0), 0)
+                        ? item.expenses
+                            .filter((ex) => !ex?.is_voided)
+                            .reduce((sum, ex) => sum + (parseFloat(ex.price) || ((parseFloat(ex.unitPrice) || 0) * (parseFloat(ex.quantity) || 1)) || 0), 0)
                         : 0;
-                      const itemExpenses = expExpenses > 0 ? expExpenses : (parseFloat(item.totalExpenses || item.total_expenses) || 0);
+                      const dbTotalExpenses = parseFloat(item.totalExpenses || item.total_expenses) || 0;
+                      const workAssignCost = Number(item.workAssignmentsTotal ?? item.work_assignments_total) || 0;
+                      const itemExpenses =
+                        item.workAssignmentsTotal !== undefined
+                          ? expExpenses + workAssignCost
+                          : (dbTotalExpenses > expExpenses ? dbTotalExpenses : (expExpenses > 0 ? expExpenses : dbTotalExpenses));
 
                       const itemProfit = itemRevenue - itemExpenses;
                       const itemReceivable = itemRevenue + itemSupport;
@@ -6420,6 +7263,8 @@ const App = () => {
               activities={allActivities}
               shopInfo={shopInfo}
               isActive={activeTab === 'Home'}
+              rolePermissions={rolePermissions}
+              onNavigateTasks={handleNavigateTasks}
             />
           </PersistentPage>
         )}
@@ -6503,6 +7348,39 @@ const App = () => {
           </PersistentPage>
         )}
 
+        {/* --- Tab: Tasks --- */}
+        {visitedTabs.has('Tasks') && (
+          <PersistentPage active={activeTab === 'Tasks'} className="block">
+            <Tasks
+              userProfile={userProfile}
+              rolePermissions={rolePermissions}
+              activities={allActivities}
+              staffList={localStaffDirectory}
+              tutorialsDriveFolderId={getFolderIdByType('tutorials')}
+              slipsDriveFolderId={getFolderIdByType('slips')}
+              driveUploadUrl={GOOGLE_SCRIPT_URL}
+              isActive={activeTab === 'Tasks'}
+              initialFilter={tasksNavIntent}
+              onOpenProject={(projId) => openModal(projId, false)}
+              showToast={showToast}
+            />
+          </PersistentPage>
+        )}
+
+        {/* --- Tab: Tutorials --- */}
+        {visitedTabs.has('Tutorials') && (
+          <PersistentPage active={activeTab === 'Tutorials'} className="block">
+            <Tutorials
+              userProfile={userProfile}
+              rolePermissions={rolePermissions}
+              tutorialsDriveFolderId={getFolderIdByType('tutorials')}
+              driveUploadUrl={GOOGLE_SCRIPT_URL}
+              isActive={activeTab === 'Tutorials'}
+              showToast={showToast}
+            />
+          </PersistentPage>
+        )}
+
         {/* --- Tab 5: Finance --- */}
         {visitedTabs.has('Finance') && (
           <PersistentPage active={activeTab === 'Finance'} className="block min-h-full">
@@ -6513,11 +7391,12 @@ const App = () => {
                   transportStatuses={transportStatuses}
                   paymentStatuses={paymentStatuses}
                   shopInfo={shopInfo}
-                  slipsDriveFolderId={getFolderIdByType('slips')}
+                  slipsDriveFolderId={typeof getFolderIdByType === 'function' ? getFolderIdByType('slips') : ''}
                   driveUploadUrl={GOOGLE_SCRIPT_URL}
                   onOpenProjectModal={openModal}
-                  helperLedger={helperPayrollBundle.ledgerEntries}
-                  remoteProjectWages={helperPayrollBundle.remoteProjectWages}
+                  helperLedger={helperPayrollBundle?.ledgerEntries || []}
+                  remoteProjectWages={helperPayrollBundle?.remoteProjectWages || []}
+                  remoteWorkWages={helperPayrollBundle?.remoteWorkWages || []}
                   onRefreshHelperPayroll={refreshHelperPayroll}
                   themeColor={shopInfo?.themeColor || 'indigo'}
                   dateFilterMode={financeFilter.dateMode}
@@ -6611,7 +7490,7 @@ const App = () => {
               isActive={activeTab === 'Inventory'}
               userProfile={userProfile}
               permissionMatrix={permissionMatrix}
-              canBorrowTools={rolePermissions.canBorrowTools}
+              canBorrowTools={rolePermissions?.canBorrowTools}
             />
           </PersistentPage>
         )}
@@ -6697,6 +7576,7 @@ const App = () => {
               profilesDriveFolderId={getFolderIdByType('profiles')}
               helperLedger={helperPayrollBundle.ledgerEntries}
               remoteProjectWages={helperPayrollBundle.remoteProjectWages}
+              remoteWorkWages={helperPayrollBundle.remoteWorkWages || []}
               onRefreshHelperPayroll={refreshHelperPayroll}
               onOpenProjectModal={openModal}
             />
@@ -6762,6 +7642,10 @@ const App = () => {
               processImageUrl={processImageUrl}
               defaultCategory={settingsDefaultCategory}
               onUpdateUserProfile={(newProf) => setUserProfile(newProf)}
+              rolePermissions={rolePermissions}
+              staffList={localStaffDirectory}
+              lineBotQrFolderId={getFolderIdByType('line_bot_qr')}
+              driveUploadUrl={GOOGLE_SCRIPT_URL}
             />
           </PersistentPage>
         )}
@@ -6867,7 +7751,10 @@ const App = () => {
             </div>
 
             <nav aria-label="เมนูหลักด้านข้าง" className="flex-1 min-h-0 px-3 pt-2 pb-4 space-y-1.5 overflow-y-auto overflow-x-hidden no-scrollbar">
-              {allowedNavItems.map((item) => (
+              {allowedNavItems.map((item) => {
+                const unreadBadgeCount = item.name === 'Tasks' ? Number(workBadge?.unread_count || 0) : 0;
+                const unreadBadgeText = unreadBadgeCount > 99 ? '99+' : String(unreadBadgeCount);
+                return (
                 <button
                   key={item.name}
                   type="button"
@@ -6883,14 +7770,36 @@ const App = () => {
                   }`}
                   title={isSidebarCollapsed ? item.label : undefined}
                 >
-                  <item.icon className={`w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110 pointer-events-none ${activeTab === item.name ? 'text-white' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                  <span className="relative shrink-0 inline-flex items-center justify-center pointer-events-none">
+                    <item.icon className={`w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110 ${activeTab === item.name ? 'text-white' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                    {isSidebarCollapsed && unreadBadgeCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ${
+                          activeTab === item.name ? 'ring-violet-600' : 'ring-white'
+                        }`}
+                      />
+                    )}
+                  </span>
                   <span
-                    className="sidebar-text-label shrink-0 whitespace-nowrap pr-4 pointer-events-none will-change-transform"
+                    className="sidebar-text-label flex items-center justify-between gap-2 w-[166px] shrink-0 whitespace-nowrap pr-3 pointer-events-none will-change-transform"
                   >
-                    {item.label}
+                    <span className="truncate">{item.label}</span>
+                    {unreadBadgeCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[11px] font-extrabold leading-none tabular-nums shrink-0 ${
+                          activeTab === item.name
+                            ? 'bg-white text-rose-600'
+                            : 'bg-rose-500 text-white'
+                        }`}
+                      >
+                        {unreadBadgeText}
+                      </span>
+                    )}
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </nav>
 
             <div className="p-3 border-t border-slate-100/80 shrink-0">
@@ -7069,6 +7978,18 @@ const App = () => {
               label: 'เพิ่มลิสรายการ',
               onClick: () => window.dispatchEvent(new CustomEvent('trigger-create-checklist'))
             },
+            ...(rolePermissions.canManageTasks ? {
+              Tasks: {
+                label: 'เพิ่มงาน',
+                onClick: () => window.dispatchEvent(new CustomEvent('trigger-create-work-task'))
+              }
+            } : {}),
+            ...(rolePermissions.canManageTutorials ? {
+              Tutorials: {
+                label: activeProductsSubTab === 'sub_items' ? 'เพิ่มรายการย่อย' : 'เพิ่มสินค้า',
+                onClick: () => window.dispatchEvent(new CustomEvent('trigger-create-tutorial'))
+              }
+            } : {}),
             Calendar: { label: 'เพิ่มงาน', onClick: () => openModal() },
             Locations: {
               label: 'เพิ่มสถานที่',
@@ -7483,24 +8404,7 @@ const App = () => {
                 : 'bg-white/95 backdrop-blur-md shadow-[0_-4px_16px_rgba(15,23,42,0.07)]'
             }`}
           >
-            {/* Unified Pull Handle Bar (ขีดเดียวระบบเดียว พ้นปุ่มสีม่วงชัดเจน มีอนิเมชั่นบีบเมื่อถูกจับลาก) */}
-            <div 
-              onClick={() => {
-                if (!wasDraggingNavRef.current) {
-                  setIsMobileProfileMenuOpen(false);
-                  setIsMobileNavExpanded(prev => !prev);
-                }
-              }}
-              className="w-full flex justify-center pt-2 pb-1 cursor-grab active:cursor-grabbing touch-none group"
-              title={isMobileNavExpanded ? "ลากลงเพื่อย่อ" : "ลากขึ้นเพื่อดูเมนูเพิ่มเติม"}
-            >
-              <div 
-                ref={handlePillRef}
-                className="w-10 h-[5px] bg-slate-300 group-hover:bg-slate-400 group-active:scale-x-75 group-active:scale-y-125 group-active:bg-slate-500 rounded-full transition-all duration-200" 
-              />
-            </div>
-
-            {/* Row 1: Primary Quick Navigation (5 Slots — strictly filtered by role permissions) */}
+            {/* Unified Pull Handle Bar + Row 1 & Row 2 Navigation (strictly filtered by role permissions) */}
             {(() => {
               const preferredPrimary = ['Home', 'Calendar', 'Plans'];
               const primarySlots = [];
@@ -7518,11 +8422,16 @@ const App = () => {
               const slotRight1 = primarySlots[2] || null;
               const primaryNames = new Set(primarySlots.map((p) => p.name));
               const drawerItems = allowedNavItems.filter((item) => !primaryNames.has(item.name));
+              const tasksUnreadCount = Number(workBadge?.unread_count || 0);
+              const tasksUnreadText = tasksUnreadCount > 99 ? '99+' : String(tasksUnreadCount);
+              const hasTasksUnreadInDrawer = tasksUnreadCount > 0 && drawerItems.some((item) => item.name === 'Tasks');
               const shortLabelMap = {
                 Home: 'หน้าหลัก',
                 Calendar: 'ปฏิทิน',
                 Plans: 'แผนงาน',
                 Checklists: 'เช็กลิสต์',
+                Tasks: 'งาน',
+                Tutorials: 'สินค้า',
                 Finance: 'การเงิน',
                 Quotations: 'คำนวณราคา',
                 Studio3D: 'สตูดิโอ 3D',
@@ -7538,6 +8447,7 @@ const App = () => {
                 if (!item) return <div />;
                 const IconComp = item.icon;
                 const isActive = activeTab === item.name;
+                const showTasksBadge = item.name === 'Tasks' && tasksUnreadCount > 0;
                 return (
                   <button
                     key={item.name}
@@ -7553,10 +8463,17 @@ const App = () => {
                     <div className={`transition-all duration-200 flex flex-col items-center justify-center ${
                       isActive ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'
                     }`}>
-                      <IconComp
-                        className={`transition-all duration-200 ${isMobileNavExpanded ? 'w-5 h-5' : 'w-[22px] h-[22px]'}`}
-                        strokeWidth={isActive ? 2.4 : 1.9}
-                      />
+                      <span className="relative inline-flex items-center justify-center">
+                        <IconComp
+                          className={`transition-all duration-200 ${isMobileNavExpanded ? 'w-5 h-5' : 'w-[22px] h-[22px]'}`}
+                          strokeWidth={isActive ? 2.4 : 1.9}
+                        />
+                        {showTasksBadge && (
+                          <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white tabular-nums">
+                            {tasksUnreadText}
+                          </span>
+                        )}
+                      </span>
                       <span className={`text-xs leading-snug transition-all duration-200 ${
                         isMobileNavExpanded ? 'opacity-100 max-h-4 mt-0.5' : 'opacity-0 max-h-0 pointer-events-none'
                       } ${isActive ? 'font-bold text-violet-600' : 'font-semibold text-slate-600'}`}>
@@ -7572,6 +8489,31 @@ const App = () => {
 
               return (
                 <>
+                  {/* Unified Pull Handle Bar (ขีดเดียวระบบเดียว พ้นปุ่มสีม่วงชัดเจน มีอนิเมชั่นบีบเมื่อถูกจับลาก) */}
+                  <div
+                    onClick={() => {
+                      if (!wasDraggingNavRef.current) {
+                        setIsMobileProfileMenuOpen(false);
+                        setIsMobileNavExpanded(prev => !prev);
+                      }
+                    }}
+                    className="w-full flex justify-center pt-2 pb-1 cursor-grab active:cursor-grabbing touch-none group"
+                    title={isMobileNavExpanded ? "ลากลงเพื่อย่อ" : "ลากขึ้นเพื่อดูเมนูเพิ่มเติม"}
+                  >
+                    <div className="relative inline-flex items-center">
+                      <div
+                        ref={handlePillRef}
+                        className="w-10 h-[5px] bg-slate-300 group-hover:bg-slate-400 group-active:scale-x-75 group-active:scale-y-125 group-active:bg-slate-500 rounded-full transition-all duration-200"
+                      />
+                      {hasTasksUnreadInDrawer && !isMobileNavExpanded && (
+                        <span
+                          aria-label="มีงานใหม่ที่ยังไม่ได้อ่าน"
+                          className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white"
+                        />
+                      )}
+                    </div>
+                  </div>
+
                   <div className={`relative grid grid-cols-5 items-center px-1 transition-[height] duration-200 ${isMobileNavExpanded ? 'h-[54px]' : 'h-[46px]'}`}>
                     {renderPrimarySlot(slotLeft1)}
                     {renderPrimarySlot(slotLeft2)}
@@ -7658,6 +8600,7 @@ const App = () => {
                       {drawerItems.map((item) => {
                         const IconComp = item.icon;
                         const isActive = activeTab === item.name;
+                        const showTasksBadge = item.name === 'Tasks' && tasksUnreadCount > 0;
                         return (
                           <button
                             key={item.name}
@@ -7670,7 +8613,14 @@ const App = () => {
                             className="flex flex-col items-center justify-center py-1 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)] active:scale-95 transition-transform"
                             title={item.label}
                           >
-                            <IconComp className={`w-6 h-6 transition-colors ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} strokeWidth={isActive ? 2.5 : 2} />
+                            <span className="relative inline-flex items-center justify-center">
+                              <IconComp className={`w-6 h-6 transition-colors ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} strokeWidth={isActive ? 2.5 : 2} />
+                              {showTasksBadge && (
+                                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white tabular-nums">
+                                  {tasksUnreadText}
+                                </span>
+                              )}
+                            </span>
                             <span className={`text-xs mt-1 leading-snug ${isActive ? 'text-violet-600 font-bold' : 'text-slate-600 font-semibold'}`}>
                               {shortLabelMap[item.name] || item.label}
                             </span>
@@ -7940,7 +8890,7 @@ const App = () => {
       {/* Modern Add Item Modal - Expanded Version */}
       {addModalCloseConfirmDialog}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-4">
            {/* Backdrop */}
            <div
              className={`fixed inset-0 bg-slate-900/60 backdrop-blur-md ${isModalClosing ? 'backdrop-animate-out' : 'backdrop-animate-in'}`}
@@ -8747,9 +9697,10 @@ const App = () => {
                                 )}
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                   {uploadedSlips.map((slip, idx) => {
-                                    const slipSrc = typeof slip === 'object' ? slip.url : slip;
+                                    const slipSrc = typeof slip === 'object' ? (slip.localPreview || slip.url) : slip;
                                     const slipKey = typeof slip === 'object' ? (slip.id || slip.url || idx) : slip;
                                     const slipReactKey = typeof slip === 'object' && slip?.id ? slip.id : `${slipSrc || 'slip'}_${idx}`;
+                                    const isSlipUploading = typeof slip === 'object' && Boolean(slip.isUploading);
                                     return (
                                       <div
                                         key={slipReactKey}
@@ -8772,6 +9723,12 @@ const App = () => {
                                             e.target.src = "https://placehold.co/300x400?text=Slip+Error";
                                           }}
                                         />
+                                        {isSlipUploading && (
+                                          <div className="absolute top-1.5 left-1.5 px-2 py-0.5 bg-amber-600/90 backdrop-blur-sm rounded-md text-[11px] text-white font-semibold flex items-center gap-1 shadow-sm z-10 pointer-events-none">
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                            <span>กำลังอัปโหลด</span>
+                                          </div>
+                                        )}
                                         <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/60 to-transparent pointer-events-none" />
                                         <div className="absolute inset-0 bg-black/25 opacity-0 group-hover/opacity-100 transition-opacity duration-200 flex items-center justify-center pointer-events-none">
                                           <div className="p-2 bg-white/25 backdrop-blur-md rounded-full text-white shadow-sm">
@@ -9185,13 +10142,38 @@ const App = () => {
                          </div>
                      </div>
 
-                     {/* 3.3: Expenses (Moved to Row 3) */}
-                     <div className="space-y-3 pt-4 border-t border-slate-100">
-                         <h5 className="font-bold text-rose-700 text-base flex items-center gap-2">
-                            <TrendingDown className="w-5 h-5" />
-                            รายจ่ายจริง / ต้นทุนเพิ่ม (Expenses)
-                         </h5>
-                         <p className="text-sm text-slate-400 -mt-1 ml-7">รายการนี้ไม่แสดงให้ลูกค้าเห็น (ใช้สำหรับคำนวณกำไรภายใน)</p>
+                     {/* 3.3: Expenses (3.3A General/Material Expenses + 3.3B Work Assignments) */}
+                     <div className="space-y-4 pt-4 border-t border-slate-100">
+                         {!viewOnlyMode && (rolePermissions.canEditPricing || rolePermissions.canManageTasks) && (
+                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200/80">
+                             <div className="flex items-start sm:items-center gap-3 min-w-0">
+                               <div className="w-10 h-10 rounded-xl bg-white border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0 shadow-2xs">
+                                 <Package className="w-5 h-5" />
+                               </div>
+                               <div className="min-w-0">
+                                 <p className="text-sm font-extrabold text-indigo-950">เพิ่มสินค้าจากคลังสินค้า</p>
+                                 <p className="text-xs text-indigo-700/80 font-medium">
+                                   ดึงรายการวัสดุ (3.3A) มอบหมายงานช่าง (3.3B) และราคาเสนออัตโนมัติในคลิกเดียว
+                                 </p>
+                               </div>
+                             </div>
+                             <button
+                               type="button"
+                               onClick={() => setIsProductPickerOpen(true)}
+                               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold theme-logo-bg text-white hover:brightness-95 shadow-xs transition active:scale-95 cursor-pointer shrink-0"
+                             >
+                               <Plus className="w-4 h-4" />
+                               <span>เพิ่มสินค้าจากคลัง</span>
+                             </button>
+                           </div>
+                         )}
+                         <div className="space-y-1">
+                             <h5 className="font-bold text-rose-700 text-base flex items-center gap-2">
+                                <TrendingDown className="w-5 h-5" />
+                                3.3A รายจ่ายทั่วไป / ซื้อวัสดุ (Expenses)
+                             </h5>
+                             <p className="text-sm text-slate-400 ml-7">รายจ่ายจริง / ต้นทุนเพิ่ม (Expenses) — รายการนี้ไม่แสดงให้ลูกค้าเห็น (ใช้สำหรับคำนวณกำไรภายใน)</p>
+                         </div>
                          <div className="bg-rose-50/50 rounded-2xl border border-rose-100 p-4">
                              <div className="space-y-3">
                                 {/* Header Row */}
@@ -9442,10 +10424,33 @@ const App = () => {
                                     )}
                                   </div>
                                   <div className="text-base font-black text-rose-800 bg-white px-4 py-2 rounded-xl border border-rose-200 shadow-2xs font-mono">
-                                      รวม: ฿{expenses.reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0).toLocaleString()}
+                                      รวม: ฿{expenses.filter((item) => !item?.is_voided).reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0).toLocaleString()}
                                   </div>
                               </div>
                          </div>
+
+                         {/* 3.3B: Work Assignments / Piecework */}
+                         <ProjectWorkAssignmentsSection
+                           projectId={editingId || null}
+                           isNewProject={!editingId}
+                           assignments={projectWorkAssignments}
+                           onChangeAssignments={setProjectWorkAssignments}
+                           staffOptions={workAssignStaffOptions}
+                           tutorials={workHubTutorials}
+                           disabled={viewOnlyMode}
+                           canManageTasks={rolePermissions.canManageTasks}
+                           userProfile={userProfile}
+                           onToast={(msg, type) => showToast(msg, type)}
+                           onOpenTaskDetail={(taskOrId) => {
+                             const cleanTaskId =
+                               typeof taskOrId === 'string'
+                                 ? taskOrId.trim()
+                                 : String(taskOrId?.id || '').trim();
+                             if (!cleanTaskId) return;
+                             closeModal();
+                             handleNavigateTasks({ taskId: cleanTaskId });
+                           }}
+                         />
                      </div>
 
                      {/* Summary Section - Redesigned (Standard Financial Equation: 1.เงินศิลปิน -> 2.รายได้ -> 3.ค่าใช้จ่าย -> 4.กำไรสุทธิ) */}
@@ -9590,6 +10595,26 @@ const App = () => {
              </div>
            </div>
         </div>
+      )}
+
+      {/* Project Product Picker Modal */}
+      {isAddModalOpen && isProductPickerOpen && (
+        <Suspense fallback={null}>
+          <ProjectProductPickerModal
+            isOpen={isProductPickerOpen}
+            onClose={() => setIsProductPickerOpen(false)}
+            products={catalogProducts}
+            tutorials={workHubTutorials}
+            staffOptions={helperStaffComboboxOptions}
+            expenseCategories={expenseCategories}
+            projectId={editingId || null}
+            projectDate={projectDateTime ? String(projectDateTime).slice(0, 10) : getNowDateString()}
+            deliveryDeadline={deliveryEnd || deliveryStart || ''}
+            userProfile={userProfile}
+            onApplySelection={handleApplyProductSelection}
+            onToast={showToast}
+          />
+        </Suspense>
       )}
 
       {/* Venue Detail / Loading Dock Intelligence Modal */}

@@ -33,6 +33,7 @@ import { loadStaffLocalFirst } from '../../services/syncService.js';
 import {
   getMonthBoundsDateStr,
   mergeProjectWageItems,
+  mergeWorkAssignmentWageItems,
   detectSameDayWageOverlap,
   computeHelperStatement,
   generateNextVoucherNo,
@@ -41,6 +42,7 @@ import {
   addHelperAdvance,
   toggleDailyWagePaidStatus,
   toggleProjectWagePaidStatus,
+  toggleWorkAssignmentPaidStatus,
   deleteHelperLedgerEntry,
   settleHelperBalance
 } from '../../services/helperPayrollService.js';
@@ -50,6 +52,7 @@ import {
   voucherSettlementFormSchema
 } from '../../schemas/payrollAndAttendanceSchema.js';
 import { formatDate, processImageUrl, getNowDateString } from '../../utils/formatters';
+import { uploadTutorialImageToDrive } from '../../utils/tutorialMedia.js';
 
 const MONTHS_TH = [
   'มกราคม',
@@ -191,97 +194,34 @@ const getItemSelectionKey = (ev) => `${ev.kind}:${ev.id}`;
 const isSelectableUnpaid = (ev) =>
   Boolean(
     ev &&
-      (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE') &&
+      (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE' || ev.kind === 'WORK_ASSIGNMENT') &&
       ev.payoutStatus === 'unpaid' &&
       !ev.settlementId
   );
 
-const compressSlipImageToDataUrl = (file, maxDim = 1200, quality = 0.85) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('ไฟล์รูปภาพไม่ถูกต้อง'));
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          if (width >= height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
-
-const uploadSlipToDrive = async (file, folderId, scriptUrl) => {
+const uploadSlipToDrive = async (file, folderId, scriptUrl, staffId = '') => {
   const cleanFolderId = String(folderId || '').trim();
   const cleanUrl = String(scriptUrl || '').trim();
   if (!cleanUrl || !cleanFolderId) {
     throw new Error('กรุณาตั้งค่าโฟลเดอร์จัดเก็บสลิปในหน้าตั้งค่าก่อน');
   }
 
-  const fileData = await compressSlipImageToDataUrl(file, 1200, 0.85);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60000);
+  const shortId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : Date.now().toString(36);
 
-  try {
-    const response = await fetch(cleanUrl, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'uploadAsset',
-        data: {
-          fileData,
-          mimeType: 'image/jpeg',
-          fileName: `payroll_slip_${Date.now()}.jpg`,
-          folderId: cleanFolderId
-        }
-      })
-    });
+  const uploaded = await uploadTutorialImageToDrive(file, cleanFolderId, cleanUrl, 'payroll', {
+    entityId: staffId || 'payroll',
+    part: 'slip',
+    itemId: shortId
+  });
 
-    if (!response.ok) {
-      throw new Error('อัปโหลดสลิปไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
-    }
-
-    const result = await response.json();
-    if (result?.status !== 'success') {
-      throw new Error('อัปโหลดสลิปไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
-    }
-
-    const fileId = result.fileId && /^[\w-]+$/.test(result.fileId) ? result.fileId : null;
-    const url = fileId
-      ? `https://drive.google.com/uc?export=view&id=${fileId}`
-      : String(result.url || '').trim();
-
-    if (!url) {
-      throw new Error('ไม่ได้รับลิงก์รูปสลิปหลังอัปโหลด');
-    }
-
-    return { url, localPreview: fileData };
-  } catch (err) {
-    if (err?.name === 'AbortError') {
-      throw new Error('การอัปโหลดสลิปใช้เวลานานเกินกำหนด กรุณาลองใหม่');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
+  if (!uploaded?.url) {
+    throw new Error('ไม่ได้รับลิงก์รูปสลิปหลังอัปโหลด');
   }
+
+  return { url: uploaded.url, localPreview: uploaded.url };
 };
 
 function HelperPayrollView({
@@ -289,6 +229,7 @@ function HelperPayrollView({
   staffList = [],
   helperLedger = [],
   remoteProjectWages = [],
+  remoteWorkWages = [],
   onRefreshPayroll,
   onOpenProjectModal,
   shopInfo = {},
@@ -381,6 +322,24 @@ function HelperPayrollView({
     });
   }, [remoteProjectWages, activities, projectExpenseOverrides]);
 
+  // --- Optimistic Overrides for Work Assignment Paid Status ---
+  const [workAssignmentOverrides, setWorkAssignmentOverrides] = useState({});
+
+  const workAssignmentWageItems = useMemo(() => {
+    const merged = mergeWorkAssignmentWageItems(remoteWorkWages);
+    const overrideIds = Object.keys(workAssignmentOverrides);
+    if (overrideIds.length === 0) return merged;
+    return merged.map((item) => {
+      const patch = workAssignmentOverrides[item.id];
+      if (!patch) return item;
+      return {
+        ...item,
+        payoutStatus: patch.payoutStatus,
+        settlementId: patch.settlementId
+      };
+    });
+  }, [remoteWorkWages, workAssignmentOverrides]);
+
   // Combine prop/fallback staff + any snapshot staff referenced in ledger/wages
   const allStaffMembers = useMemo(() => {
     const base = Array.isArray(staffList) && staffList.length > 0 ? staffList : fallbackStaff;
@@ -413,8 +372,20 @@ function HelperPayrollView({
         });
       }
     }
+    for (const ww of workAssignmentWageItems || []) {
+      const sid = String(ww?.staffId || ww?.assignee_staff_id || '').trim();
+      if (sid && !byId.has(sid)) {
+        byId.set(sid, {
+          id: sid,
+          name: `ทีมงาน #${sid}`,
+          nickname: '',
+          role_label: 'ทีมงานพาร์ทไทม์',
+          avatar_url: ''
+        });
+      }
+    }
     return Array.from(byId.values());
-  }, [staffList, fallbackStaff, helperLedger, projectWageItems]);
+  }, [staffList, fallbackStaff, helperLedger, projectWageItems, workAssignmentWageItems]);
 
   // --- Compute Statements for Every Helper ---
   const staffSummaries = useMemo(() => {
@@ -422,6 +393,7 @@ function HelperPayrollView({
       const statement = computeHelperStatement({
         staffId: staff.id,
         projectWageItems,
+        workAssignmentWageItems,
         ledgerEntries: helperLedger,
         startDate,
         endDate
@@ -436,7 +408,7 @@ function HelperPayrollView({
         hasActivity
       };
     });
-  }, [allStaffMembers, projectWageItems, helperLedger, startDate, endDate]);
+  }, [allStaffMembers, projectWageItems, workAssignmentWageItems, helperLedger, startDate, endDate]);
 
   const activeHelperSummaries = useMemo(
     () => staffSummaries.filter((s) => s.hasActivity),
@@ -493,6 +465,8 @@ function HelperPayrollView({
     let totalDailyCount = 0;
     let totalProject = 0;
     let totalProjectCount = 0;
+    let totalWorkAssignments = 0;
+    let totalWorkAssignmentCount = 0;
     let totalPaidOut = 0;
     let totalPayable = 0;
     let totalOverAdvance = 0;
@@ -502,6 +476,8 @@ function HelperPayrollView({
       totalDailyCount += statement.dailyCount || 0;
       totalProject += statement.projectTotal || 0;
       totalProjectCount += statement.projectCount || 0;
+      totalWorkAssignments += statement.workAssignmentTotal || 0;
+      totalWorkAssignmentCount += statement.workAssignmentCount || 0;
       totalPaidOut +=
         (statement.paidDirectlyTotal || 0) +
         (statement.advanceTotal || 0) +
@@ -515,6 +491,8 @@ function HelperPayrollView({
       totalDailyCount,
       totalProject,
       totalProjectCount,
+      totalWorkAssignments,
+      totalWorkAssignmentCount,
       totalPaidOut,
       totalPayable,
       totalOverAdvance
@@ -522,13 +500,14 @@ function HelperPayrollView({
   }, [staffSummaries]);
 
   // --- Breakdown Filter Tab ---
-  // 'all' | 'daily' | 'project' | 'deduction'
+  // 'all' | 'daily' | 'project' | 'work' | 'deduction'
   const [breakdownTab, setBreakdownTab] = useState('all');
 
   const filteredTimeline = useMemo(() => {
     const timeline = selectedBundle?.statement?.timeline || [];
     if (breakdownTab === 'daily') return timeline.filter((e) => e.kind === 'DAILY_WAGE');
     if (breakdownTab === 'project') return timeline.filter((e) => e.kind === 'PROJECT_WAGE');
+    if (breakdownTab === 'work') return timeline.filter((e) => e.kind === 'WORK_ASSIGNMENT');
     if (breakdownTab === 'deduction') {
       return timeline.filter((e) => e.kind === 'ADVANCE' || e.kind === 'SETTLEMENT');
     }
@@ -851,7 +830,8 @@ function HelperPayrollView({
       const { url, localPreview } = await uploadSlipToDrive(
         file,
         slipsDriveFolderId,
-        driveUploadUrl
+        driveUploadUrl,
+        selectedBundle?.staff?.id || ''
       );
       settleFormHook.setValue('slipUrl', url, { shouldValidate: true });
       setSettleContext((prev) => ({
@@ -893,9 +873,15 @@ function HelperPayrollView({
       });
 
       const projPatches = {};
+      const workPatches = {};
       for (const item of settleContext.itemsToSettle || []) {
         if (item.kind === 'PROJECT_WAGE') {
           projPatches[item.id] = {
+            payoutStatus: 'paid',
+            settlementId: settledRow?.id || 'settled'
+          };
+        } else if (item.kind === 'WORK_ASSIGNMENT') {
+          workPatches[item.id] = {
             payoutStatus: 'paid',
             settlementId: settledRow?.id || 'settled'
           };
@@ -903,6 +889,9 @@ function HelperPayrollView({
       }
       if (Object.keys(projPatches).length > 0) {
         setProjectExpenseOverrides((prev) => ({ ...prev, ...projPatches }));
+      }
+      if (Object.keys(workPatches).length > 0) {
+        setWorkAssignmentOverrides((prev) => ({ ...prev, ...workPatches }));
       }
 
       setSelectedItemKeys([]);
@@ -993,9 +982,11 @@ function HelperPayrollView({
   const handlePrintPeriodStatement = () => {
     if (!selectedBundle) return;
     const { staff, statement } = selectedBundle;
-    const allWorkItems = [...(statement.dailyItems || []), ...(statement.projectItems || [])].sort(
-      (a, b) => String(a.date || '').localeCompare(String(b.date || ''))
-    );
+    const allWorkItems = [
+      ...(statement.dailyItems || []),
+      ...(statement.projectItems || []),
+      ...(statement.workAssignmentItems || [])
+    ].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
     const ok = printPayrollVoucher({
       shopInfo,
       staff,
@@ -1052,7 +1043,25 @@ function HelperPayrollView({
           note: p.detail || ''
         }));
 
-      linkedItems = [...linkedDaily, ...linkedProjects];
+      const linkedWorkAssignments = (workAssignmentWageItems || [])
+        .filter(
+          (w) =>
+            String(w.staffId || w.assignee_staff_id) === sid &&
+            String(w.settlementId || w.settlement_id || '') === String(ev.id)
+        )
+        .map((w) => ({
+          id: String(w.id),
+          kind: 'WORK_ASSIGNMENT',
+          date: w.date || '',
+          amount: Number(w.amount) || 0,
+          projectId: w.projectId || '',
+          projectName: w.projectName || '',
+          taskCode: w.taskCode || '',
+          title: w.title || '',
+          note: w.title || ''
+        }));
+
+      linkedItems = [...linkedDaily, ...linkedProjects, ...linkedWorkAssignments];
     }
 
     const ok = printPayrollVoucher({
@@ -1089,6 +1098,12 @@ function HelperPayrollView({
           ...prev,
           [ev.id]: { payoutStatus: nextPaid ? 'paid' : 'unpaid', settlementId: null }
         }));
+      } else if (ev.kind === 'WORK_ASSIGNMENT') {
+        await toggleWorkAssignmentPaidStatus(ev.id, nextPaid);
+        setWorkAssignmentOverrides((prev) => ({
+          ...prev,
+          [ev.id]: { payoutStatus: nextPaid ? 'paid' : 'unpaid', settlementId: null }
+        }));
       }
       if (nextPaid) {
         const key = getItemSelectionKey(ev);
@@ -1110,7 +1125,7 @@ function HelperPayrollView({
 
   // --- Delete Ledger Entry ---
   const handleRequestDeleteEntry = (ev) => {
-    if (!ev || ev.kind === 'PROJECT_WAGE') return;
+    if (!ev || ev.kind === 'PROJECT_WAGE' || ev.kind === 'WORK_ASSIGNMENT') return;
     const kindName =
       ev.kind === 'DAILY_WAGE'
         ? 'ค่าจ้างเหมาทั้งวัน'
@@ -1139,6 +1154,15 @@ function HelperPayrollView({
               for (const [expId, val] of Object.entries(next)) {
                 if (val?.settlementId === ev.id) {
                   next[expId] = { payoutStatus: 'unpaid', settlementId: null };
+                }
+              }
+              return next;
+            });
+            setWorkAssignmentOverrides((prev) => {
+              const next = { ...prev };
+              for (const [workId, val] of Object.entries(next)) {
+                if (val?.settlementId === ev.id) {
+                  next[workId] = { payoutStatus: 'unpaid', settlementId: null };
                 }
               }
               return next;
@@ -1206,7 +1230,7 @@ function HelperPayrollView({
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
-                รวมค่าจ้างเหมาทั้งวัน · รายโปรเจกต์ · ออกใบสำคัญจ่ายแนบสลิปและพิมพ์ A4
+                รวมค่าจ้างเหมาทั้งวัน · รายโปรเจกต์ · รายชิ้นงาน · ออกใบสำคัญจ่ายแนบสลิปและพิมพ์ A4
               </p>
             </div>
           </div>
@@ -1377,6 +1401,9 @@ function HelperPayrollView({
             </div>
             <div className="mt-0.5 text-xs font-semibold text-sky-700/80 tabular-nums">
               {boardTotals.totalProjectCount} งาน
+              {boardTotals.totalWorkAssignmentCount > 0
+                ? ` · ชิ้นงาน ${boardTotals.totalWorkAssignmentCount} (฿${formatCurrency(boardTotals.totalWorkAssignments)})`
+                : ''}
             </div>
           </div>
 
@@ -1554,7 +1581,14 @@ function HelperPayrollView({
                         </td>
                         <td className="py-3.5 px-3 text-right tabular-nums">
                           <div className="font-bold text-slate-800">฿{formatCurrency(statement.projectTotal)}</div>
-                          <div className="text-xs text-slate-500">{statement.projectCount} งาน</div>
+                          <div className="text-xs text-slate-500">
+                            {statement.projectCount} งาน
+                            {(statement.workAssignmentCount || 0) > 0 && (
+                              <span className="ml-1 text-fuchsia-700 font-semibold">
+                                · ชิ้นงาน ฿{formatCurrency(statement.workAssignmentTotal)}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3.5 px-3 text-right tabular-nums">
                           <div className={`font-bold ${deducted > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
@@ -1679,6 +1713,9 @@ function HelperPayrollView({
                       <span>
                         รายวัน {statement.dailyCount} วัน (฿{formatCurrency(statement.dailyTotal)}) · โปรเจกต์{' '}
                         {statement.projectCount} งาน (฿{formatCurrency(statement.projectTotal)})
+                        {(statement.workAssignmentCount || 0) > 0
+                          ? ` · ชิ้นงาน ${statement.workAssignmentCount} งาน (฿${formatCurrency(statement.workAssignmentTotal)})`
+                          : ''}
                       </span>
                       <span className="text-indigo-600 font-bold shrink-0 ml-2">เปิดดู ›</span>
                     </div>
@@ -1813,6 +1850,11 @@ function HelperPayrollView({
               </div>
               <div className="text-xs font-semibold text-slate-600 pt-2 border-t border-slate-200/70 tabular-nums">
                 {selectedStatement.projectCount} งาน · ฿{formatCurrency(selectedStatement.projectTotal)}
+                {(selectedStatement.workAssignmentCount || 0) > 0 && (
+                  <span className="block text-fuchsia-700 font-bold mt-0.5">
+                    ชิ้นงาน {selectedStatement.workAssignmentCount} งาน · ฿{formatCurrency(selectedStatement.workAssignmentTotal)}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1938,6 +1980,7 @@ function HelperPayrollView({
                   { id: 'all', label: `ทั้งหมด (${selectedStatement.timeline.length})` },
                   { id: 'daily', label: `เหมาทั้งวัน (${selectedStatement.dailyCount})` },
                   { id: 'project', label: `รายโปรเจกต์ (${selectedStatement.projectCount})` },
+                  { id: 'work', label: `รายชิ้นงาน (${selectedStatement.workAssignmentCount || 0})` },
                   {
                     id: 'deduction',
                     label: `เบิกล่วงหน้า/โอนเคลียร์ (${selectedStatement.advanceCount + selectedStatement.settlementCount})`
@@ -2023,12 +2066,15 @@ function HelperPayrollView({
             ) : (
               <div className="divide-y divide-slate-100 border border-slate-200/90 rounded-2xl overflow-hidden bg-white">
                 {filteredTimeline.map((ev) => {
-                  const isEarning = ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE';
+                  const isEarning =
+                    ev.kind === 'DAILY_WAGE' ||
+                    ev.kind === 'PROJECT_WAGE' ||
+                    ev.kind === 'WORK_ASSIGNMENT';
                   const isVoucherRow = ev.kind === 'SETTLEMENT' || ev.kind === 'ADVANCE';
                   const canSelect = isSelectableUnpaid(ev);
                   const isChecked = canSelect && selectedItemKeys.includes(getItemSelectionKey(ev));
                   const matchedProject =
-                    ev.kind === 'PROJECT_WAGE' && ev.projectId
+                    (ev.kind === 'PROJECT_WAGE' || ev.kind === 'WORK_ASSIGNMENT') && ev.projectId
                       ? activities.find((a) => String(a.id) === String(ev.projectId))
                       : null;
 
@@ -2037,6 +2083,9 @@ function HelperPayrollView({
                   if (ev.kind === 'PROJECT_WAGE') {
                     typeBadgeClass = 'bg-teal-50 text-teal-700 border-teal-200';
                     typeBadgeLabel = 'รายโปรเจกต์';
+                  } else if (ev.kind === 'WORK_ASSIGNMENT') {
+                    typeBadgeClass = 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200';
+                    typeBadgeLabel = 'ชิ้นงาน';
                   } else if (ev.kind === 'ADVANCE') {
                     typeBadgeClass = 'bg-violet-50 text-violet-700 border-violet-200';
                     typeBadgeLabel = 'เบิกล่วงหน้า';
@@ -2088,7 +2137,13 @@ function HelperPayrollView({
                               </span>
                             )}
 
-                            {ev.kind === 'PROJECT_WAGE' && ev.projectId && (
+                            {ev.kind === 'WORK_ASSIGNMENT' && ev.taskCode && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                                [{ev.taskCode}]
+                              </span>
+                            )}
+
+                            {(ev.kind === 'PROJECT_WAGE' || ev.kind === 'WORK_ASSIGNMENT') && ev.projectId && (
                               matchedProject && onOpenProjectModal ? (
                                 <button
                                   type="button"
@@ -2121,6 +2176,20 @@ function HelperPayrollView({
                                 {ev.customerName ? (
                                   <span className="text-xs text-slate-500 font-medium ml-1.5">
                                     (ลูกค้า: {ev.customerName})
+                                  </span>
+                                ) : null}
+                              </span>
+                            ) : ev.kind === 'WORK_ASSIGNMENT' ? (
+                              <span>
+                                {ev.title || ev.note || 'ค่าจ้างรายชิ้นงาน'}
+                                {ev.projectName ? (
+                                  <span className="text-xs text-slate-500 font-medium ml-1.5">
+                                    ({ev.projectName})
+                                  </span>
+                                ) : null}
+                                {ev.quantity > 0 ? (
+                                  <span className="text-xs text-fuchsia-700 font-semibold ml-1.5 tabular-nums">
+                                    · {ev.quantity} {ev.unitLabel || 'ชิ้น'}
                                   </span>
                                 ) : null}
                               </span>
@@ -2201,7 +2270,7 @@ function HelperPayrollView({
                         )}
 
                         {/* Delete Button for employee_payroll entries */}
-                        {ev.kind !== 'PROJECT_WAGE' && (
+                        {ev.kind !== 'PROJECT_WAGE' && ev.kind !== 'WORK_ASSIGNMENT' && (
                           <button
                             type="button"
                             onClick={() => handleRequestDeleteEntry(ev)}

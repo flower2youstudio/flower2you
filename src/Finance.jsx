@@ -448,6 +448,7 @@ function Finance({
   onSaveActivity,
   helperLedger: propHelperLedger,
   remoteProjectWages: propRemoteProjectWages,
+  remoteWorkWages: propRemoteWorkWages,
   onRefreshHelperPayroll,
   staffList = [],
   themeColor = 'indigo',
@@ -459,10 +460,11 @@ function Finance({
   setFilterDateRange: propSetFilterDateRange,
   isActive = true
 }) {
-  // Fallback local state when helperLedger / remoteProjectWages are not passed from parent
+  // Fallback local state when helperLedger / remoteProjectWages / remoteWorkWages are not passed from parent
   const [fallbackPayroll, setFallbackPayroll] = useState({
     ledgerEntries: [],
-    remoteProjectWages: []
+    remoteProjectWages: [],
+    remoteWorkWages: []
   });
 
   const refreshFallbackPayroll = useCallback(() => {
@@ -470,26 +472,33 @@ function Finance({
       if (bundle) {
         setFallbackPayroll({
           ledgerEntries: Array.isArray(bundle.ledgerEntries) ? bundle.ledgerEntries : [],
-          remoteProjectWages: Array.isArray(bundle.remoteProjectWages) ? bundle.remoteProjectWages : []
+          remoteProjectWages: Array.isArray(bundle.remoteProjectWages) ? bundle.remoteProjectWages : [],
+          remoteWorkWages: Array.isArray(bundle.remoteWorkWages) ? bundle.remoteWorkWages : []
         });
       }
     });
   }, []);
 
   useEffect(() => {
-    if (propHelperLedger !== undefined) return undefined;
+    if (propHelperLedger !== undefined && propRemoteWorkWages !== undefined) return undefined;
     refreshFallbackPayroll().catch(() => {});
     const handlePayrollUpdated = () => {
       refreshFallbackPayroll().catch(() => {});
     };
     window.addEventListener('f2u_helper_payroll_updated', handlePayrollUpdated);
-    return () => window.removeEventListener('f2u_helper_payroll_updated', handlePayrollUpdated);
-  }, [propHelperLedger, refreshFallbackPayroll]);
+    window.addEventListener('f2u_work_hub_updated', handlePayrollUpdated);
+    return () => {
+      window.removeEventListener('f2u_helper_payroll_updated', handlePayrollUpdated);
+      window.removeEventListener('f2u_work_hub_updated', handlePayrollUpdated);
+    };
+  }, [propHelperLedger, propRemoteWorkWages, refreshFallbackPayroll]);
 
   const effectiveHelperLedger =
     propHelperLedger !== undefined ? propHelperLedger : fallbackPayroll.ledgerEntries;
   const effectiveRemoteProjectWages =
     propRemoteProjectWages !== undefined ? propRemoteProjectWages : fallbackPayroll.remoteProjectWages;
+  const effectiveRemoteWorkWages =
+    propRemoteWorkWages !== undefined ? propRemoteWorkWages : fallbackPayroll.remoteWorkWages;
 
   const handleRefreshHelperPayroll = useCallback(async () => {
     if (typeof onRefreshHelperPayroll === 'function') {
@@ -5683,6 +5692,7 @@ function Finance({
           staffList={staffList}
           helperLedger={effectiveHelperLedger}
           remoteProjectWages={effectiveRemoteProjectWages}
+          remoteWorkWages={effectiveRemoteWorkWages}
           onRefreshPayroll={handleRefreshHelperPayroll}
           onOpenProjectModal={onOpenProjectModal}
           shopInfo={shopInfo}

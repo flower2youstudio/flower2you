@@ -13,6 +13,7 @@ export {
   normalizeDateStr,
   getMonthBoundsDateStr,
   mergeProjectWageItems,
+  mergeWorkAssignmentWageItems,
   detectSameDayWageOverlap,
   computeHelperStatement,
   sumDailyWagesInRange,
@@ -20,20 +21,30 @@ export {
   buildHelperLineSummaryText
 } from '../utils/helperPayrollMath.js';
 
+export const WORK_WAGE_COLUMNS =
+  'id,task_code,project_id,title,assignee_staff_id,assigned_date,quantity,unit_label,unit_rate,total_amount,effective_amount,status,payout_status,settlement_id,paid_at,payout_slip_url,reviewed_at,updated_at,is_voided,projects(id,name)';
+
 const PERSONAL_PAYROLL_CACHE_TTL_MS = 60_000;
 const recentPersonalPayrollCache = new Map();
 const recentProjectWagesCache = new Map();
+const recentWorkWagesCache = new Map();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('f2u_helper_payroll_updated', () => {
     recentPersonalPayrollCache.clear();
     recentProjectWagesCache.clear();
+    recentWorkWagesCache.clear();
+  });
+  window.addEventListener('f2u_work_hub_updated', () => {
+    recentPersonalPayrollCache.clear();
+    recentWorkWagesCache.clear();
   });
 }
 
 async function invalidatePayrollSyncCache(staffId = '', entryDates = []) {
   recentPersonalPayrollCache.clear();
   recentProjectWagesCache.clear();
+  recentWorkWagesCache.clear();
   if (!db?.sync_meta) return;
   try {
     const sid = String(staffId || '').trim();
@@ -86,9 +97,29 @@ function isMissingPayrollSchemaError(err) {
   );
 }
 
+function isMissingWorkAssignmentsSchemaError(err) {
+  if (!err) return false;
+  const msg = `${err.message || ''} ${err.details || ''} ${err.hint || ''}`.toLowerCase();
+  return (
+    err.code === '42P01' ||
+    err.code === '42703' ||
+    err.code === 'PGRST205' ||
+    err.code === 'PGRST204' ||
+    err.code === 'PGRST202' ||
+    err.code === '42883' ||
+    msg.includes('work_assignments') ||
+    msg.includes('work_assignment_logs') ||
+    msg.includes('get_my_work_assignment_wages') ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache') ||
+    msg.includes('could not find')
+  );
+}
+
 export async function loadHelperPayrollBundleLocalFirst(onUpdate) {
   let cachedLedger = [];
   let cachedProjectWages = [];
+  let cachedWorkWages = [];
   try {
     if (db?.employee_payroll) {
       cachedLedger = await db.employee_payroll.toArray();
@@ -99,12 +130,28 @@ export async function loadHelperPayrollBundleLocalFirst(onUpdate) {
         (ex) => !ex.is_voided && String(ex.helper_staff_id || ex.helperStaffId || '').trim()
       );
     }
+    if (db?.work_assignments) {
+      const allLocalWorks = await db.work_assignments.toArray();
+      cachedWorkWages = allLocalWorks.filter(
+        (w) =>
+          !w.is_voided &&
+          (w.status === 'waiting_payout' || w.status === 'paid') &&
+          String(w.assignee_staff_id || w.staffId || '').trim()
+      );
+    }
   } catch {
     // Ignore IDB read errors
   }
 
-  if (typeof onUpdate === 'function' && (cachedLedger.length > 0 || cachedProjectWages.length > 0)) {
-    onUpdate({ ledgerEntries: cachedLedger, remoteProjectWages: cachedProjectWages });
+  if (
+    typeof onUpdate === 'function' &&
+    (cachedLedger.length > 0 || cachedProjectWages.length > 0 || cachedWorkWages.length > 0)
+  ) {
+    onUpdate({
+      ledgerEntries: cachedLedger,
+      remoteProjectWages: cachedProjectWages,
+      remoteWorkWages: cachedWorkWages
+    });
   }
 
   try {
@@ -130,6 +177,19 @@ export async function loadHelperPayrollBundleLocalFirst(onUpdate) {
       .eq('is_voided', false)
       .limit(3000);
 
+    let workWageRes = { data: null, error: null };
+    try {
+      workWageRes = await supabase
+        .from('work_assignments')
+        .select(WORK_WAGE_COLUMNS)
+        .in('status', ['waiting_payout', 'paid'])
+        .eq('is_voided', false)
+        .order('assigned_date', { ascending: false })
+        .limit(3000);
+    } catch (workErr) {
+      workWageRes = { data: null, error: workErr };
+    }
+
     const nextLedger = !ledgerRes.error && Array.isArray(ledgerRes.data)
       ? ledgerRes.data
       : cachedLedger;
@@ -137,6 +197,10 @@ export async function loadHelperPayrollBundleLocalFirst(onUpdate) {
     const nextProjectWages = !projWageRes.error && Array.isArray(projWageRes.data)
       ? projWageRes.data
       : cachedProjectWages;
+
+    const nextWorkWages = !workWageRes.error && Array.isArray(workWageRes.data)
+      ? workWageRes.data
+      : cachedWorkWages;
 
     if (!ledgerRes.error && Array.isArray(ledgerRes.data) && db?.employee_payroll) {
       await db.transaction('rw', db.employee_payroll, async () => {
@@ -147,14 +211,22 @@ export async function loadHelperPayrollBundleLocalFirst(onUpdate) {
       }).catch(() => {});
     }
 
-    const payload = { ledgerEntries: nextLedger, remoteProjectWages: nextProjectWages };
+    const payload = {
+      ledgerEntries: nextLedger,
+      remoteProjectWages: nextProjectWages,
+      remoteWorkWages: nextWorkWages
+    };
     if (typeof onUpdate === 'function') onUpdate(payload);
     return payload;
   } catch (err) {
     if (!isMissingPayrollSchemaError(err)) {
       console.warn('Helper payroll sync warning:', err);
     }
-    return { ledgerEntries: cachedLedger, remoteProjectWages: cachedProjectWages };
+    return {
+      ledgerEntries: cachedLedger,
+      remoteProjectWages: cachedProjectWages,
+      remoteWorkWages: cachedWorkWages
+    };
   }
 }
 
@@ -170,13 +242,14 @@ export async function loadMyOwnPayrollBundleLocalFirst(
 ) {
   const sid = String(staffId || '').trim();
   if (!sid) {
-    const empty = { ledgerEntries: [], remoteProjectWages: [] };
+    const empty = { ledgerEntries: [], remoteProjectWages: [], remoteWorkWages: [] };
     if (typeof onUpdate === 'function') onUpdate(empty);
     return empty;
   }
 
   let cachedLedger = [];
   let cachedProjectWages = [];
+  let cachedWorkWages = [];
   try {
     if (db?.employee_payroll) {
       cachedLedger = await db.employee_payroll.where('staff_id').equals(sid).toArray();
@@ -187,12 +260,26 @@ export async function loadMyOwnPayrollBundleLocalFirst(
         (ex) => !ex.is_voided && String(ex.helper_staff_id || ex.helperStaffId || '').trim() === sid
       );
     }
+    if (db?.work_assignments) {
+      const localWorks = await db.work_assignments.toArray();
+      cachedWorkWages = localWorks.filter(
+        (w) =>
+          !w.is_voided &&
+          (w.status === 'waiting_payout' || w.status === 'paid') &&
+          String(w.assignee_staff_id || w.staffId || '').trim() === sid
+      );
+    }
   } catch {
     // Ignore IDB read errors
   }
 
-  const localPayload = { ledgerEntries: cachedLedger, remoteProjectWages: cachedProjectWages };
-  const emittedLocal = cachedLedger.length > 0 || cachedProjectWages.length > 0;
+  const localPayload = {
+    ledgerEntries: cachedLedger,
+    remoteProjectWages: cachedProjectWages,
+    remoteWorkWages: cachedWorkWages
+  };
+  const emittedLocal =
+    cachedLedger.length > 0 || cachedProjectWages.length > 0 || cachedWorkWages.length > 0;
   if (typeof onUpdate === 'function' && emittedLocal) {
     onUpdate(localPayload);
   }
@@ -217,6 +304,7 @@ export async function loadMyOwnPayrollBundleLocalFirst(
   if (force) {
     recentPersonalPayrollCache.delete(scopeKey);
     recentProjectWagesCache.delete(sid);
+    recentWorkWagesCache.delete(scopeKey);
   }
 
   const memCached = !force ? recentPersonalPayrollCache.get(scopeKey) : null;
@@ -363,6 +451,31 @@ export async function loadMyOwnPayrollBundleLocalFirst(
       }
     }
 
+    let remoteWorkWages = cachedWorkWages;
+    let workWagesFetched = false;
+    const workCached = !force ? recentWorkWagesCache.get(scopeKey) : null;
+    if (workCached && Date.now() - workCached.fetchedAt < PERSONAL_PAYROLL_CACHE_TTL_MS) {
+      remoteWorkWages = workCached.data;
+    } else {
+      try {
+        const workRpcRes = await supabase.rpc('get_my_work_assignment_wages', {
+          p_year_month: activeYm
+        });
+        if (!workRpcRes.error && Array.isArray(workRpcRes.data)) {
+          workWagesFetched = true;
+          remoteWorkWages = workRpcRes.data.map((r) => ({
+            ...r,
+            assignee_staff_id: r.assignee_staff_id || r.staffId || sid
+          }));
+          recentWorkWagesCache.set(scopeKey, { fetchedAt: Date.now(), data: remoteWorkWages });
+        }
+      } catch (workErr) {
+        if (!isMissingWorkAssignmentsSchemaError(workErr)) {
+          console.warn('Personal work assignment wages sync warning:', workErr);
+        }
+      }
+    }
+
     // Re-read all cached rows for sid so onUpdate receives the full merged dataset (including prior months for carry-over)
     let nextLedger = cachedLedger;
     if (db?.employee_payroll) {
@@ -377,8 +490,8 @@ export async function loadMyOwnPayrollBundleLocalFirst(
       nextLedger = Array.from(merged.values());
     }
 
-    const payload = { ledgerEntries: nextLedger, remoteProjectWages };
-    if (ledgerFetched || projectWagesFetched) {
+    const payload = { ledgerEntries: nextLedger, remoteProjectWages, remoteWorkWages };
+    if (ledgerFetched || projectWagesFetched || workWagesFetched) {
       recentPersonalPayrollCache.set(scopeKey, { fetchedAt: Date.now(), payload });
     }
     if (typeof onUpdate === 'function') onUpdate(payload);
@@ -537,11 +650,68 @@ export async function toggleProjectWagePaidStatus(expenseId, nextPaid) {
   return nextStatus;
 }
 
+export async function toggleWorkAssignmentPaidStatus(assignmentId, nextPaid) {
+  const nextStatus = nextPaid ? 'paid' : 'waiting_payout';
+  const nextPayoutStatus = nextPaid ? 'paid' : 'ready';
+  const nowIso = new Date().toISOString();
+  const updatePayload = {
+    status: nextStatus,
+    payout_status: nextPayoutStatus,
+    settlement_id: null,
+    paid_at: nextPaid ? nowIso : null,
+    updated_at: nowIso
+  };
+
+  const { error } = await supabase
+    .from('work_assignments')
+    .update(updatePayload)
+    .eq('id', assignmentId);
+  if (error) {
+    if (isMissingWorkAssignmentsSchemaError(error)) {
+      throw new Error('ระบบฐานข้อมูลค่าจ้างรายชิ้นงานยังไม่พร้อมใช้งาน กรุณาติดต่อผู้ดูแลระบบ');
+    }
+    throw error;
+  }
+
+  if (db?.work_assignments) {
+    await db.work_assignments.update(assignmentId, updatePayload).catch(() => {});
+  }
+  recentPersonalPayrollCache.clear();
+  recentProjectWagesCache.clear();
+  recentWorkWagesCache.clear();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('f2u_helper_payroll_updated', {
+        detail: { updatedWorkAssignmentId: assignmentId, payoutStatus: nextPaid ? 'paid' : 'unpaid' }
+      })
+    );
+    window.dispatchEvent(new CustomEvent('f2u_work_hub_updated'));
+  }
+  return nextPaid ? 'paid' : 'unpaid';
+}
+
 export async function deleteHelperLedgerEntry(entry) {
   if (!entry?.id) return;
   const entryId = String(entry.id);
+  const isSettlement = entry.kind === 'SETTLEMENT' || entry.entry_type === 'SETTLEMENT';
 
-  if (entry.kind === 'SETTLEMENT' || entry.entry_type === 'SETTLEMENT') {
+  if (isSettlement) {
+    const revertWorkAssignments = async () => {
+      try {
+        await supabase
+          .from('work_assignments')
+          .update({
+            status: 'waiting_payout',
+            payout_status: 'ready',
+            settlement_id: null,
+            paid_at: null
+          })
+          .eq('settlement_id', entryId);
+      } catch {
+        // Gracefully ignore if work_assignments table does not exist yet
+      }
+    };
+
     await Promise.all([
       supabase
         .from('employee_payroll')
@@ -550,8 +720,31 @@ export async function deleteHelperLedgerEntry(entry) {
       supabase
         .from('project_expenses')
         .update({ payout_status: 'unpaid', settlement_id: null })
-        .eq('settlement_id', entryId)
+        .eq('settlement_id', entryId),
+      revertWorkAssignments()
     ]);
+
+    if (db?.work_assignments) {
+      try {
+        const affectedWorks = await db.work_assignments
+          .filter((row) => String(row?.settlement_id || '') === entryId)
+          .toArray();
+        await Promise.all(
+          affectedWorks.map((row) =>
+            db.work_assignments
+              .update(row.id, {
+                status: 'waiting_payout',
+                payout_status: 'ready',
+                settlement_id: null,
+                paid_at: null
+              })
+              .catch(() => {})
+          )
+        );
+      } catch {
+        // Ignore IDB update errors
+      }
+    }
   }
 
   const { error } = await supabase.from('employee_payroll').delete().eq('id', entryId);
@@ -561,11 +754,13 @@ export async function deleteHelperLedgerEntry(entry) {
     await db.employee_payroll.delete(entryId).catch(() => {});
   }
   const entrySid = String(entry.staff_id || entry.staffId || '').trim();
-  const isSettlement = entry.kind === 'SETTLEMENT' || entry.entry_type === 'SETTLEMENT';
   const entryDate = entry.entry_date || entry.date || '';
   await invalidatePayrollSyncCache(entrySid, !isSettlement && entryDate ? [entryDate] : []);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('f2u_helper_payroll_updated'));
+    if (isSettlement) {
+      window.dispatchEvent(new CustomEvent('f2u_work_hub_updated'));
+    }
   }
 }
 
@@ -626,6 +821,52 @@ export async function settleHelperBalance(rawInput) {
   const projectExpenseIds = (settleableWorkItems || [])
     .filter((i) => i.kind === 'PROJECT_WAGE')
     .map((i) => i.id);
+  const workAssignmentIds = (settleableWorkItems || [])
+    .filter((i) => i.kind === 'WORK_ASSIGNMENT')
+    .map((i) => i.id);
+
+  const settleWorkAssignments = async () => {
+    if (workAssignmentIds.length === 0) return;
+    const workUpdatePayload = {
+      status: 'paid',
+      payout_status: 'paid',
+      settlement_id: settlementId,
+      paid_at: nowIso,
+      payout_slip_url: slipUrl || null,
+      updated_at: nowIso
+    };
+    try {
+      await supabase
+        .from('work_assignments')
+        .update(workUpdatePayload)
+        .in('id', workAssignmentIds);
+    } catch {
+      // Gracefully ignore if work_assignments table is not yet migrated
+    }
+
+    try {
+      const logRows = workAssignmentIds.map((assignmentId) => ({
+        id: makeUuid(),
+        assignment_id: assignmentId,
+        action: 'paid',
+        from_status: 'waiting_payout',
+        to_status: 'paid',
+        note: voucherNo || note || 'โอนเคลียร์ยอดค่าจ้างสุทธิ',
+        created_at: nowIso
+      }));
+      await supabase.from('work_assignment_logs').insert(logRows);
+    } catch {
+      // Best-effort audit log insert
+    }
+
+    if (db?.work_assignments) {
+      await Promise.all(
+        workAssignmentIds.map((wid) =>
+          db.work_assignments.update(wid, workUpdatePayload).catch(() => {})
+        )
+      );
+    }
+  };
 
   await Promise.all([
     dailyIds.length > 0
@@ -639,7 +880,8 @@ export async function settleHelperBalance(rawInput) {
           .from('project_expenses')
           .update({ payout_status: 'paid', settlement_id: settlementId })
           .in('id', projectExpenseIds)
-      : Promise.resolve()
+      : Promise.resolve(),
+    settleWorkAssignments()
   ]);
 
   if (db?.employee_payroll) {
@@ -648,7 +890,38 @@ export async function settleHelperBalance(rawInput) {
   await invalidatePayrollSyncCache(sid);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('f2u_helper_payroll_updated'));
+    if (workAssignmentIds.length > 0) {
+      window.dispatchEvent(new CustomEvent('f2u_work_hub_updated'));
+    }
   }
+
+  if (workAssignmentIds.length > 0) {
+    void (async () => {
+      try {
+        if (typeof fetch !== 'function') return;
+        const sessionRes = await supabase?.auth?.getSession?.();
+        const accessToken = sessionRes?.data?.session?.access_token;
+        if (!accessToken) return;
+        await fetch('/api/notifications/dispatch', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`
+          },
+          body: JSON.stringify({
+            eventType: 'paid',
+            assignmentIds: workAssignmentIds,
+            voucherNo,
+            amount: amt,
+            recipientStaffId: sid
+          })
+        });
+      } catch {
+        // Best-effort non-blocking notification dispatch
+      }
+    })();
+  }
+
   return settlementRow;
 }
 

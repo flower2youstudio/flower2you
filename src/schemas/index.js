@@ -28,6 +28,18 @@ import {
   recipientFormSchema,
   stockAdjustFormSchema
 } from './miscFormsSchema.js';
+import {
+  tutorialStepSchema,
+  tutorialMediaItemSchema,
+  tutorialFormSchema,
+  workAssignmentFormSchema,
+  workSubmissionSchema,
+  workRevisionSchema,
+  lineBotFormSchema,
+  discordWebhookFormSchema,
+  productSubItemSchema,
+  productFormSchema
+} from './workHubSchema.js';
 
 export {
   staffFormSchema,
@@ -61,7 +73,17 @@ export {
   categoryFormSchema,
   assetUnitFormSchema,
   recipientFormSchema,
-  stockAdjustFormSchema
+  stockAdjustFormSchema,
+  tutorialStepSchema,
+  tutorialMediaItemSchema,
+  tutorialFormSchema,
+  workAssignmentFormSchema,
+  workSubmissionSchema,
+  workRevisionSchema,
+  lineBotFormSchema,
+  discordWebhookFormSchema,
+  productSubItemSchema,
+  productFormSchema
 };
 
 /**

@@ -74,7 +74,8 @@ export const SHOP_SETTINGS_LEGACY_COLUMNS = 'id,shop_name,phone,email,address,li
 export const SHOP_SETTINGS_COLUMNS = 'id,shop_name,phone,email,address,line_id,facebook,instagram,tiktok,twitter,wechat,telegram,logo_url,theme_color,theme_mode,custom_color_value,drive_folders,reference_folder_id,assets_folder_id,slips_folder_id,line_bot_token,telegram_bot_token,telegram_chat_id,project_categories,expense_categories,deal_statuses,transport_statuses,payment_statuses,studio3d_app_url,studio3d_media_script_url,updated_at';
 export const STAFF_LEGACY_COLUMNS = 'id,username,full_name,nickname,phone,email,citizen_id,birth_date,address,emergency_contact,role_id,is_active,profile_image_url,roles(id,name,label,code,allowed_pages)';
 export const STAFF_COLUMNS = 'id,username,full_name,nickname,phone,email,citizen_id,birth_date,address,emergency_contact,role_id,is_active,banned_until,is_banned_permanent,ban_reason,default_daily_wage,profile_image_url,roles(id,name,label,code,allowed_pages)';
-export const ROLE_COLUMNS = 'id,name,code,label,description,allowed_pages,can_edit_pricing,can_delete_project,can_borrow_tools,can_manage_users,is_system_role';
+export const ROLE_LEGACY_COLUMNS = 'id,name,code,label,description,allowed_pages,can_edit_pricing,can_delete_project,can_borrow_tools,can_manage_users,is_system_role';
+export const ROLE_COLUMNS = 'id,name,code,label,description,allowed_pages,can_edit_pricing,can_delete_project,can_borrow_tools,can_manage_users,can_manage_tasks,can_manage_tutorials,is_system_role';
 export const CUSTOMER_COLUMNS = 'id,name,phone,line_id,social_account,email,tax_id,billing_address,vip_tier,primary_artist_id,created_at';
 export const INVENTORY_COLUMNS = 'id,code,name,category_id,item_type,unit,current_stock,min_alert_threshold,average_cost,storage_location,color,size,status,is_active';
 export const ASSET_LOAN_COLUMNS = 'id,item_id,project_id,borrower_name,borrowed_at,expected_return_at,actual_returned_at,status,notes';
@@ -88,11 +89,13 @@ export const DEFAULT_PERMISSION_MATRIX = {
   admin: {
     label: 'แอดมิน (Admin)',
     code: '11',
-    allowed_pages: ['Home', 'Calendar', 'Plans', 'Checklists', 'Studio3D', 'Finance', 'Quotations', 'Inventory', 'Locations', 'Artists', 'Customers', 'Staff', 'Analytics', 'Settings'],
+    allowed_pages: ['Home', 'Calendar', 'Plans', 'Checklists', 'Tasks', 'Tutorials', 'Studio3D', 'Finance', 'Quotations', 'Inventory', 'Locations', 'Artists', 'Customers', 'Staff', 'Analytics', 'Settings'],
     can_edit_pricing: true,
     can_delete_project: true,
     can_borrow_tools: true,
-    can_manage_users: true
+    can_manage_users: true,
+    can_manage_tasks: true,
+    can_manage_tutorials: true
   },
   technician: {
     label: 'ช่างจัดดอกไม้ (Technician)',
@@ -101,7 +104,9 @@ export const DEFAULT_PERMISSION_MATRIX = {
     can_edit_pricing: false,
     can_delete_project: false,
     can_borrow_tools: true,
-    can_manage_users: false
+    can_manage_users: false,
+    can_manage_tasks: false,
+    can_manage_tutorials: false
   },
   driver: {
     label: 'พนักงานจัดส่ง (Driver)',
@@ -110,7 +115,9 @@ export const DEFAULT_PERMISSION_MATRIX = {
     can_edit_pricing: false,
     can_delete_project: false,
     can_borrow_tools: false,
-    can_manage_users: false
+    can_manage_users: false,
+    can_manage_tasks: false,
+    can_manage_tutorials: false
   },
   accountant: {
     label: 'ฝ่ายบัญชี/การเงิน (Accountant)',
@@ -119,7 +126,9 @@ export const DEFAULT_PERMISSION_MATRIX = {
     can_edit_pricing: true,
     can_delete_project: false,
     can_borrow_tools: false,
-    can_manage_users: false
+    can_manage_users: false,
+    can_manage_tasks: false,
+    can_manage_tutorials: false
   }
 };
 
@@ -196,6 +205,15 @@ export const isMissingStaffBanColumnError = (error) => {
     msg.includes('schema cache') ||
     msg.includes('could not find')
   );
+};
+
+export const isMissingRoleWorkHubColumnError = (error) => {
+  if (!error) return false;
+  const msg = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`.toLowerCase();
+  if (error.code === '42703' || error.code === 'PGRST204') {
+    return true;
+  }
+  return msg.includes('can_manage_tasks') || msg.includes('can_manage_tutorials');
 };
 
 export const isValidUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
@@ -439,6 +457,14 @@ export function transformUiToSupabase(activityData) {
       .reduce((sum, e) => sum + (Number(e.price) || ((Number(e.unitPrice ?? e.unit_price) || 0) * (Number(e.quantity) || 1)) || 0), 0);
   } else if (!Array.isArray(activityData.expenses) && (activityData.totalExpenses || activityData.total_expenses)) {
     totalExpenses = Number(activityData.totalExpenses || activityData.total_expenses) || 0;
+  }
+
+  const usedDirectTotalExpenses =
+    !Array.isArray(activityData.expenses) &&
+    (activityData.totalExpenses !== undefined || activityData.total_expenses !== undefined);
+  const workAssignmentsTotal = Math.max(0, Number(activityData.workAssignmentsTotal ?? activityData.work_assignments_total) || 0);
+  if (workAssignmentsTotal > 0 && (Array.isArray(activityData.expenses) || !usedDirectTotalExpenses)) {
+    totalExpenses += workAssignmentsTotal;
   }
 
   let customerSupportTotal = 0;
@@ -1236,7 +1262,10 @@ export function subscribeToRolesRealtime(onRolesUpdate) {
       { event: '*', schema: 'public', table: 'roles' },
       async () => {
         try {
-          const { data, error } = await client.from('roles').select(ROLE_COLUMNS);
+          let { data, error } = await client.from('roles').select(ROLE_COLUMNS);
+          if (error && isMissingRoleWorkHubColumnError(error)) {
+            ({ data, error } = await client.from('roles').select(ROLE_LEGACY_COLUMNS));
+          }
           if (!error && Array.isArray(data) && data.length > 0) {
             const matrix = {};
             data.forEach(r => {
@@ -1249,6 +1278,8 @@ export function subscribeToRolesRealtime(onRolesUpdate) {
                 can_delete_project: !!r.can_delete_project,
                 can_borrow_tools: r.can_borrow_tools !== undefined ? !!r.can_borrow_tools : true,
                 can_manage_users: !!r.can_manage_users,
+                can_manage_tasks: !!r.can_manage_tasks,
+                can_manage_tutorials: !!r.can_manage_tutorials,
                 is_system_role: !!r.is_system_role
               };
             });
@@ -1463,6 +1494,10 @@ export async function loadSettingsFromSupabase() {
 
     if (staffRes.error && isMissingStaffBanColumnError(staffRes.error)) {
       staffRes = await client.from('staff_users').select(STAFF_LEGACY_COLUMNS);
+    }
+
+    if (rolesRes.error && isMissingRoleWorkHubColumnError(rolesRes.error)) {
+      rolesRes = await client.from('roles').select(ROLE_LEGACY_COLUMNS);
     }
 
     if (shopRes.error) {

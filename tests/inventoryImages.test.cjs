@@ -81,3 +81,89 @@ test('compact inventory persists Drive image metadata, preserves omissions and v
   assert.equal(Number((await read()).current_stock),0);
   assert.equal(Number((await pg.query('SELECT current_stock FROM inventory_items WHERE id=$1',[itemId(1)])).rows[0].current_stock),100);
 });
+
+test('uploadInventoryImage defaults to direct binary resumable upload with ID-based filename', async () => {
+  const api = service();
+  const oldFetch = global.fetch;
+  const oldXhr = global.XMLHttpRequest;
+  const fetchCalls = [];
+  const xhrCalls = [];
+
+  const sessionUri = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=inv_sess_1';
+  const uploadedFileId = 'direct_inv_file_42';
+
+  global.fetch = async (url, init) => {
+    const payload = JSON.parse(init.body);
+    fetchCalls.push({ url, payload });
+    if (payload.action === 'createUploadSessions') {
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'success',
+          sessions: [{ clientId: payload.files[0].clientId, success: true, sessionUri }]
+        })
+      };
+    }
+    if (payload.action === 'finalizeUploads') {
+      return { ok: true, json: async () => ({ status: 'success' }) };
+    }
+    throw new Error(`Unexpected action: ${payload.action}`);
+  };
+
+  global.XMLHttpRequest = class MockXHR {
+    constructor() {
+      this.headers = {};
+      this.upload = {};
+      this.status = 0;
+      this.responseText = '';
+    }
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader(key, value) {
+      this.headers[key] = value;
+    }
+    getResponseHeader() {
+      return '';
+    }
+    send(body) {
+      xhrCalls.push({ method: this.method, url: this.url, headers: { ...this.headers }, body });
+      this.status = 200;
+      this.responseText = JSON.stringify({ id: uploadedFileId });
+      if (typeof this.onload === 'function') this.onload();
+    }
+  };
+
+  try {
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const realBlob = new Blob([pngBytes], { type: 'image/png' });
+    const resultUrl = await api.uploadInventoryImage(realBlob, {
+      folderId: 'folder_inv_99',
+      scriptUrl: 'https://script.google.com/macros/s/test/exec',
+      itemId: 'item_42'
+    });
+
+    assert.equal(resultUrl, `https://lh3.googleusercontent.com/d/${uploadedFileId}`);
+    assert.equal(fetchCalls.length, 2);
+    assert.equal(fetchCalls[0].payload.action, 'createUploadSessions');
+    assert.equal(fetchCalls[0].payload.files.length, 1);
+    assert.equal(fetchCalls[0].payload.files[0].folderId, 'folder_inv_99');
+    assert.equal(fetchCalls[0].payload.files[0].mimeType, 'image/png');
+    assert.equal(fetchCalls[0].payload.files[0].fileSize, pngBytes.length);
+    assert.match(fetchCalls[0].payload.files[0].fileName, /^item_42_[\w-]+\.png$/);
+
+    assert.equal(xhrCalls.length, 1);
+    assert.equal(xhrCalls[0].method, 'PUT');
+    assert.equal(xhrCalls[0].url, sessionUri);
+    assert.equal(xhrCalls[0].headers['Content-Type'], 'image/png');
+    assert.strictEqual(xhrCalls[0].body, realBlob);
+    assert.equal(typeof xhrCalls[0].body, 'object');
+
+    assert.equal(fetchCalls[1].payload.action, 'finalizeUploads');
+    assert.deepEqual(fetchCalls[1].payload.fileIds, [uploadedFileId]);
+  } finally {
+    global.fetch = oldFetch;
+    global.XMLHttpRequest = oldXhr;
+  }
+});

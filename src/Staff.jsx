@@ -57,6 +57,7 @@ import { resolveRolePermissions } from './utils/rolePermissions';
 import {
   getMonthBoundsDateStr,
   mergeProjectWageItems,
+  mergeWorkAssignmentWageItems,
   detectSameDayWageOverlap,
   computeHelperStatement,
   buildHelperLineSummaryText,
@@ -65,6 +66,7 @@ import {
   addHelperAdvance,
   toggleDailyWagePaidStatus,
   toggleProjectWagePaidStatus,
+  toggleWorkAssignmentPaidStatus,
   settleHelperBalance
 } from './services/helperPayrollService';
 import { useStickyFilter } from './hooks/useStickyFilter';
@@ -74,6 +76,7 @@ import { sanitizeUserError } from './utils/sanitizeUserError';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { staffFormSchema } from './schemas/staffSchema';
+import { uploadTutorialImageToDrive } from './utils/tutorialMedia.js';
 
 const THAI_MONTHS_FULL = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -115,38 +118,6 @@ function formatDateOnlyTH(dateStr) {
 }
 
 const GOOGLE_DRIVE_UPLOAD_URL = import.meta.env.VITE_GOOGLE_APPS_SCRIPT_URL || '';
-
-const fileToBase64 = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.readAsDataURL(file);
-  reader.onload = () => resolve(reader.result);
-  reader.onerror = (err) => reject(err);
-});
-
-const compressImage = (file, maxWidth = 800, quality = 0.82) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.readAsDataURL(file);
-  reader.onload = (event) => {
-    const img = new Image();
-    img.src = event.target.result;
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const scaleSize = maxWidth / img.width;
-      if (scaleSize < 1) {
-        canvas.width = maxWidth;
-        canvas.height = img.height * scaleSize;
-      } else {
-        canvas.width = img.width;
-        canvas.height = img.height;
-      }
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', quality));
-    };
-    img.onerror = (err) => reject(err);
-  };
-  reader.onerror = (err) => reject(err);
-});
 
 const ROLE_DEFINITIONS = [
   {
@@ -228,6 +199,7 @@ function Staff({
   profilesDriveFolderId = '',
   helperLedger: helperLedgerProp = null,
   remoteProjectWages: remoteProjectWagesProp = null,
+  remoteWorkWages: remoteWorkWagesProp = null,
   onRefreshHelperPayroll
 }) {
   const { isFilterStuck, filterSentinelRef } = useStickyFilter();
@@ -366,8 +338,8 @@ function Staff({
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      showToast('ขนาดไฟล์รูปภาพต้องไม่เกิน 10MB', 'error');
+    if (file.size > 50 * 1024 * 1024) {
+      showToast('ขนาดไฟล์รูปภาพต้องไม่เกิน 50MB', 'error');
       return;
     }
 
@@ -380,45 +352,39 @@ function Staff({
       return;
     }
 
+    let previewUrl = '';
     setIsUploadingAvatar(true);
     try {
-      const base64Data = await compressImage(file, 800, 0.82);
+      previewUrl = URL.createObjectURL(file);
 
       // Immediately preview via form state
-      setValue('avatar_url', base64Data, { shouldDirty: true });
+      setValue('avatar_url', previewUrl, { shouldDirty: true });
 
-      const cleanUser = (watchedUsername || watchedStaffCode || 'staff').replace(/[^a-zA-Z0-9_\u0E00-\u0E7F]/g, '_');
-      const fileName = `staff_${cleanUser}_${Date.now()}.jpg`;
+      const shortId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+          : Date.now().toString(36);
 
-      const response = await fetch(GOOGLE_DRIVE_UPLOAD_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'uploadAsset',
-          data: {
-            folderId: targetFolderId,
-            fileData: base64Data,
-            fileName,
-            mimeType: 'image/jpeg'
-          }
-        })
-      });
+      const uploaded = await uploadTutorialImageToDrive(
+        file,
+        targetFolderId,
+        GOOGLE_DRIVE_UPLOAD_URL,
+        'staff',
+        {
+          entityId: editingStaffId || watchedStaffCode || 'staff',
+          part: 'avatar',
+          itemId: shortId
+        }
+      );
 
-      const result = await response.json();
-      if (result.status === 'success' && (result.url || result.fileId)) {
-        const directUrl = result.fileId
-          ? `https://lh3.googleusercontent.com/d/${result.fileId}`
-          : result.url;
-        setValue('avatar_url', directUrl, { shouldDirty: true });
-        showToast('อัปโหลดรูปโปรไฟล์ไปยัง Google Drive สำเร็จ', 'success');
-      } else {
-        throw new Error(result.message || 'ไม่สามารถอัปโหลดไปยัง Google Drive ได้');
-      }
+      setValue('avatar_url', uploaded.url, { shouldDirty: true });
+      showToast('อัปโหลดรูปโปรไฟล์ไปยัง Google Drive สำเร็จ', 'success');
     } catch (err) {
       setValue('avatar_url', previousAvatarUrl, { shouldDirty: false });
       console.error('Error uploading staff avatar:', err);
       showToast('เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ: ' + sanitizeUserError(err, 'กรุณาลองใหม่อีกครั้ง'), 'error');
     } finally {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
       setIsUploadingAvatar(false);
       if (avatarFileInputRef.current) avatarFileInputRef.current.value = '';
     }
@@ -454,7 +420,9 @@ function Staff({
   // Helper Payroll & Dossier Section 5 State (Finance / Admin RBAC-gated)
   const [localLedger, setLocalLedger] = useState(null);
   const [localRemoteWages, setLocalRemoteWages] = useState(null);
+  const [localRemoteWorkWages, setLocalRemoteWorkWages] = useState(null);
   const [expenseStatusOverrides, setExpenseStatusOverrides] = useState({});
+  const [workWageStatusOverrides, setWorkWageStatusOverrides] = useState({});
   const [dossierPeriodMode, setDossierPeriodMode] = useState('this_month');
   const [dossierCustomStart, setDossierCustomStart] = useState(
     () => getMonthBoundsDateStr(getRelativeYearMonthStr(0)).startDate
@@ -494,18 +462,29 @@ function Staff({
   }, [remoteProjectWagesProp]);
 
   useEffect(() => {
+    if (Array.isArray(remoteWorkWagesProp)) {
+      setLocalRemoteWorkWages(remoteWorkWagesProp);
+    }
+  }, [remoteWorkWagesProp]);
+
+  useEffect(() => {
     if (!viewerPerms.canManageCash) return undefined;
     let cancelled = false;
 
     const syncPayrollBundle = () => {
-      loadHelperPayrollBundleLocalFirst(({ ledgerEntries, remoteProjectWages }) => {
+      loadHelperPayrollBundleLocalFirst(({ ledgerEntries, remoteProjectWages, remoteWorkWages }) => {
         if (cancelled) return;
         setLocalLedger(ledgerEntries || []);
         setLocalRemoteWages(remoteProjectWages || []);
+        setLocalRemoteWorkWages(remoteWorkWages || []);
       });
     };
 
-    if (!Array.isArray(helperLedgerProp) || !Array.isArray(remoteProjectWagesProp)) {
+    if (
+      !Array.isArray(helperLedgerProp) ||
+      !Array.isArray(remoteProjectWagesProp) ||
+      !Array.isArray(remoteWorkWagesProp)
+    ) {
       syncPayrollBundle();
     }
 
@@ -514,11 +493,13 @@ function Staff({
     };
 
     window.addEventListener('f2u_helper_payroll_updated', handlePayrollUpdated);
+    window.addEventListener('f2u_work_hub_updated', handlePayrollUpdated);
     return () => {
       cancelled = true;
       window.removeEventListener('f2u_helper_payroll_updated', handlePayrollUpdated);
+      window.removeEventListener('f2u_work_hub_updated', handlePayrollUpdated);
     };
-  }, [viewerPerms.canManageCash, helperLedgerProp, remoteProjectWagesProp]);
+  }, [viewerPerms.canManageCash, helperLedgerProp, remoteProjectWagesProp, remoteWorkWagesProp]);
 
   const effectiveLedger = useMemo(
     () => (Array.isArray(localLedger) ? localLedger : Array.isArray(helperLedgerProp) ? helperLedgerProp : []),
@@ -533,6 +514,16 @@ function Staff({
           ? remoteProjectWagesProp
           : [],
     [localRemoteWages, remoteProjectWagesProp]
+  );
+
+  const effectiveRemoteWorkWages = useMemo(
+    () =>
+      Array.isArray(localRemoteWorkWages)
+        ? localRemoteWorkWages
+        : Array.isArray(remoteWorkWagesProp)
+          ? remoteWorkWagesProp
+          : [],
+    [localRemoteWorkWages, remoteWorkWagesProp]
   );
 
   const patchedActivitiesForPayroll = useMemo(() => {
@@ -561,6 +552,21 @@ function Staff({
     if (!viewerPerms.canManageCash) return [];
     return mergeProjectWageItems(effectiveRemoteWages, patchedActivitiesForPayroll);
   }, [viewerPerms.canManageCash, effectiveRemoteWages, patchedActivitiesForPayroll]);
+
+  const mergedWorkAssignmentWageItems = useMemo(() => {
+    if (!viewerPerms.canManageCash) return [];
+    const merged = mergeWorkAssignmentWageItems(effectiveRemoteWorkWages);
+    if (Object.keys(workWageStatusOverrides).length === 0) return merged;
+    return merged.map((item) => {
+      const ov = workWageStatusOverrides[String(item.id)];
+      if (!ov) return item;
+      return {
+        ...item,
+        payoutStatus: ov.payoutStatus,
+        settlementId: ov.settlementId
+      };
+    });
+  }, [viewerPerms.canManageCash, effectiveRemoteWorkWages, workWageStatusOverrides]);
 
   const selectedStaffTargetId = selectedStaff?.id || selectedStaff?.staff_code || '';
 
@@ -608,6 +614,7 @@ function Staff({
     return computeHelperStatement({
       staffId: selectedStaffTargetId,
       projectWageItems: mergedProjectWageItems,
+      workAssignmentWageItems: mergedWorkAssignmentWageItems,
       ledgerEntries: effectiveLedger,
       startDate: dossierDateRange.startDate,
       endDate: dossierDateRange.endDate
@@ -617,6 +624,7 @@ function Staff({
     isDetailModalOpen,
     selectedStaffTargetId,
     mergedProjectWageItems,
+    mergedWorkAssignmentWageItems,
     effectiveLedger,
     dossierDateRange.startDate,
     dossierDateRange.endDate
@@ -775,6 +783,18 @@ function Staff({
           return next;
         });
       }
+      const settledWorkIds = (dossierStatement.settleableWorkItems || [])
+        .filter((i) => i.kind === 'WORK_ASSIGNMENT')
+        .map((i) => String(i.id));
+      if (settledWorkIds.length > 0) {
+        setWorkWageStatusOverrides((prev) => {
+          const next = { ...prev };
+          settledWorkIds.forEach((wid) => {
+            next[wid] = { payoutStatus: 'paid', settlementId: settlementRow?.id || 'settled' };
+          });
+          return next;
+        });
+      }
       if (typeof onRefreshHelperPayroll === 'function') onRefreshHelperPayroll();
       showToast(`โอนเคลียร์ยอด ฿${dossierStatement.closingBalance.toLocaleString()} เรียบร้อย`, 'success');
       setSettleForm({ date: getLocalTodayDateStr(), note: '' });
@@ -797,6 +817,12 @@ function Staff({
       } else if (item.kind === 'PROJECT_WAGE') {
         await toggleProjectWagePaidStatus(item.id, nextPaid);
         setExpenseStatusOverrides((prev) => ({
+          ...prev,
+          [String(item.id)]: { payoutStatus: nextPaid ? 'paid' : 'unpaid', settlementId: null }
+        }));
+      } else if (item.kind === 'WORK_ASSIGNMENT') {
+        await toggleWorkAssignmentPaidStatus(item.id, nextPaid);
+        setWorkWageStatusOverrides((prev) => ({
           ...prev,
           [String(item.id)]: { payoutStatus: nextPaid ? 'paid' : 'unpaid', settlementId: null }
         }));
@@ -2904,6 +2930,11 @@ function Staff({
                           <span className="text-sm sm:text-base font-black text-slate-800 mt-1.5 block tabular-nums">
                             ฿{dossierStatement.projectTotal.toLocaleString()}
                           </span>
+                          {(dossierStatement.workAssignmentCount || 0) > 0 && (
+                            <span className="mt-1 inline-block w-fit text-xs font-extrabold px-1.5 py-0.5 rounded-md border bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200 tabular-nums">
+                              ชิ้นงาน {dossierStatement.workAssignmentCount} งาน · ฿{(dossierStatement.workAssignmentTotal || 0).toLocaleString()}
+                            </span>
+                          )}
                         </div>
 
                         {/* 3. จ่าย/เบิกแล้ว */}
@@ -3347,6 +3378,9 @@ function Staff({
                             if (ev.kind === 'PROJECT_WAGE') {
                               badgeLabel = projCode ? `โปรเจกต์ [${projCode}]` : 'โปรเจกต์';
                               badgeClass = 'bg-amber-50 text-amber-800 border-amber-200';
+                            } else if (ev.kind === 'WORK_ASSIGNMENT') {
+                              badgeLabel = ev.taskCode ? `ชิ้นงาน [${ev.taskCode}]` : 'ชิ้นงาน';
+                              badgeClass = 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200';
                             } else if (ev.kind === 'ADVANCE') {
                               badgeLabel = 'เบิกล่วงหน้า';
                               badgeClass = 'bg-violet-50 text-violet-700 border-violet-200';
@@ -3366,18 +3400,29 @@ function Staff({
                                     .join(' • ') ||
                                   ev.category ||
                                   'ค่าจ้างรายโปรเจกต์'
-                                : ev.kind === 'DAILY_WAGE'
-                                  ? ev.note || 'ค่าจ้างเหมาเต็มวัน'
-                                  : ev.kind === 'ADVANCE'
-                                    ? ev.note || 'เบิกล่วงหน้าระหว่างงวด'
-                                    : ev.note || 'โอนเคลียร์ยอดค่าจ้างสุทธิ';
+                                : ev.kind === 'WORK_ASSIGNMENT'
+                                  ? [
+                                      ev.title || ev.note || 'ค่าจ้างรายชิ้นงาน',
+                                      ev.projectName ? `(${ev.projectName})` : ''
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' • ')
+                                  : ev.kind === 'DAILY_WAGE'
+                                    ? ev.note || 'ค่าจ้างเหมาเต็มวัน'
+                                    : ev.kind === 'ADVANCE'
+                                      ? ev.note || 'เบิกล่วงหน้าระหว่างงวด'
+                                      : ev.note || 'โอนเคลียร์ยอดค่าจ้างสุทธิ';
 
                             const isDeduction = ev.kind === 'ADVANCE' || ev.kind === 'SETTLEMENT';
                             const isOpenWorkItem =
-                              (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE') &&
+                              (ev.kind === 'DAILY_WAGE' ||
+                                ev.kind === 'PROJECT_WAGE' ||
+                                ev.kind === 'WORK_ASSIGNMENT') &&
                               !ev.settlementId;
                             const isSettledWorkItem =
-                              (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE') &&
+                              (ev.kind === 'DAILY_WAGE' ||
+                                ev.kind === 'PROJECT_WAGE' ||
+                                ev.kind === 'WORK_ASSIGNMENT') &&
                               Boolean(ev.settlementId);
                             const isItemToggling = togglingWageId === `${ev.kind}:${ev.id}`;
 

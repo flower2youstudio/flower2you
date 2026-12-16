@@ -11,7 +11,7 @@
       "destination": "/studio-3d-app/index.html"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|studio-3d-app(?:/|$)).*)",
       "destination": "/index.html"
     }
   ]

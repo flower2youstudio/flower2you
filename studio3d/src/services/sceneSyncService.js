@@ -10,6 +10,7 @@ import {
 import {
   extractDriveFileId,
   fetchDriveAssetsBatch,
+  uploadImageAssetsBatchToDrive,
   uploadImageDataUrlToDrive,
 } from './mediaCacheService.js';
 import {
@@ -345,6 +346,25 @@ async function cacheSceneRowLocally(row, sceneJson) {
   }
 }
 
+function buildSceneAssetFileName(sceneCode, ref, asset) {
+  const safeSceneId = String(sceneCode || 'scene').replace(/[^a-zA-Z0-9_-]+/g, '') || 'scene';
+  const safeObjId = String(ref.objectId || 'obj').replace(/[^a-zA-Z0-9_-]+/g, '') || 'obj';
+  const safeSlot = String(ref.faceKey || ref.slot || 'img').replace(/[^a-zA-Z0-9_-]+/g, '') || 'img';
+  const origExtMatch = String(asset?.fileName || '').trim().match(/\.([a-zA-Z0-9]{2,5})$/);
+  const mimeMatch = String(asset?.dataUrl || '').match(/^data:image\/([a-zA-Z0-9+.-]+);base64,/i);
+  const rawMimeExt = (mimeMatch?.[1] || '').toLowerCase();
+  const ext =
+    rawMimeExt === 'jpeg' || rawMimeExt === 'jpg'
+      ? 'jpg'
+      : rawMimeExt === 'webp'
+        ? 'webp'
+        : rawMimeExt === 'png'
+          ? 'png'
+          : (origExtMatch?.[1] || 'png').toLowerCase();
+  const shortId = generateUuid().slice(0, 8);
+  return `studio3d_${safeSceneId}_${safeObjId}_${safeSlot}_${shortId}.${ext}`;
+}
+
 /**
  * Uploads any unsynced local assets, generates a thumbnail, strips inline base64,
  * and saves the scene to cloud with optimistic version locking.
@@ -382,9 +402,10 @@ export async function saveSceneToCloud({
     workingSceneJson.meta = {};
   }
 
-  // 1. Upload all unsynced dataUrls across all 6 asset slots (deduplicated per save)
+  // 1. Batch-upload all unique unsynced dataUrls across all 6 asset slots in one batch
   const assetRefs = collectSceneAssetRefs(workingSceneJson.objects);
-  const uploadedByDataUrl = new Map();
+  const pendingRefs = [];
+  const batchByDataUrl = new Map();
   const uploadedAssetRefs = [];
 
   for (const ref of assetRefs) {
@@ -393,18 +414,27 @@ export async function saveSceneToCloud({
     const hasInlineData = typeof asset?.dataUrl === 'string' && asset.dataUrl.startsWith('data:');
 
     if (hasInlineData && !existingDriveId) {
-      let uploaded = uploadedByDataUrl.get(asset.dataUrl);
-      if (!uploaded) {
-        const baseName =
-          asset.fileName ||
-          `studio3d_${ref.objectId}_${ref.faceKey || ref.slot}_${Date.now()}.png`;
-        uploaded = await uploadImageDataUrlToDrive(asset.dataUrl, {
-          fileName: baseName,
-          folderId: config.imageFolderId,
-          uploadScriptUrl: config.uploadScriptUrl,
+      pendingRefs.push(ref);
+      if (!batchByDataUrl.has(asset.dataUrl)) {
+        batchByDataUrl.set(asset.dataUrl, {
+          key: asset.dataUrl,
+          dataUrl: asset.dataUrl,
+          fileName: buildSceneAssetFileName(workingSceneJson.meta.sceneCode, ref, asset),
         });
-        uploadedByDataUrl.set(asset.dataUrl, uploaded);
       }
+    }
+  }
+
+  if (batchByDataUrl.size > 0) {
+    const uploadedByDataUrl = await uploadImageAssetsBatchToDrive(
+      Array.from(batchByDataUrl.values()),
+      { folderId: config.imageFolderId, uploadScriptUrl: config.uploadScriptUrl }
+    );
+
+    for (const ref of pendingRefs) {
+      const asset = ref.asset;
+      const uploaded = uploadedByDataUrl.get(asset.dataUrl);
+      if (!uploaded) continue;
 
       asset.driveFileId = uploaded.driveFileId;
       asset.mimeType = asset.mimeType || uploaded.mimeType;
@@ -835,20 +865,28 @@ export async function syncStudio3DToProjectChecklist({
         controls: exportBridge.controls || null,
       });
 
-      for (const shot of shots) {
-        if (!shot?.id || !shot?.dataUrl) continue;
+      const validShots = shots.filter((shot) => shot?.id && shot?.dataUrl);
+      if (validShots.length > 0) {
         try {
-          const uploaded = await uploadImageDataUrlToDrive(shot.dataUrl, {
-            fileName: `studio3d_piece_${sceneCode || '0001'}_${shot.id}.png`,
-            folderId: config.imageFolderId,
-            uploadScriptUrl: config.uploadScriptUrl,
-          });
-          const safeUrl = sanitizeRemoteHttpsUrl(uploaded?.url);
-          if (safeUrl) {
-            perObjectImageUrls[shot.id] = safeUrl;
+          const uploadedMap = await uploadImageAssetsBatchToDrive(
+            validShots.map((shot) => ({
+              key: shot.id,
+              dataUrl: shot.dataUrl,
+              fileName: `studio3d_piece_${sceneCode || '0001'}_${shot.id}.png`,
+            })),
+            {
+              folderId: config.imageFolderId,
+              uploadScriptUrl: config.uploadScriptUrl,
+            }
+          );
+          for (const shot of validShots) {
+            const safeUrl = sanitizeRemoteHttpsUrl(uploadedMap.get(shot.id)?.url);
+            if (safeUrl) {
+              perObjectImageUrls[shot.id] = safeUrl;
+            }
           }
         } catch {
-          // Non-blocking: continue syncing remaining items if a single photo upload fails
+          // Non-blocking: continue syncing remaining items if batch photo upload fails
         }
       }
     }

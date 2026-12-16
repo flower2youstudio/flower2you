@@ -5,6 +5,8 @@
  * - canDeleteProject (can_delete_project)
  * - canBorrowTools (can_borrow_tools)
  * - canManageUsers (can_manage_users)
+ * - canManageTasks (can_manage_tasks)
+ * - canManageTutorials (can_manage_tutorials)
  * - canManageCash (Admin/Accountant, can_manage_users, or Finance page)
  *
  * Fail-closed: when userProfile is missing, all permissions return false.
@@ -41,6 +43,8 @@ export function resolveRolePermissions(userProfile, permissionMatrix = null, ser
       canDeleteProject: false,
       canBorrowTools: false,
       canManageUsers: false,
+      canManageTasks: false,
+      canManageTutorials: false,
       canManageCash: false,
       allowedPages: []
     };
@@ -90,6 +94,20 @@ export function resolveRolePermissions(userProfile, permissionMatrix = null, ser
           : !isAccountant))
   );
 
+  const canManageTasks = Boolean(
+    isAdmin ||
+    (roleConfig
+      ? roleConfig.can_manage_tasks === true
+      : userProfile.can_manage_tasks === true)
+  );
+
+  const canManageTutorials = Boolean(
+    isAdmin ||
+    (roleConfig
+      ? roleConfig.can_manage_tutorials === true
+      : userProfile.can_manage_tutorials === true)
+  );
+
   const canManageCash = Boolean(
     isAdmin ||
     isAccountant ||
@@ -105,6 +123,8 @@ export function resolveRolePermissions(userProfile, permissionMatrix = null, ser
     canDeleteProject,
     canBorrowTools,
     canManageUsers,
+    canManageTasks,
+    canManageTutorials,
     canManageCash,
     allowedPages
   };

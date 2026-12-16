@@ -16,16 +16,19 @@ import {
   LogOut,
   RefreshCw,
   Sparkles,
-  Receipt
+  Receipt,
+  ClipboardList
 } from 'lucide-react';
 import ModernDateTimePicker from './components/common/ModernDateTimePicker';
 import Toast from './components/common/Toast';
 import ImageViewer from './components/common/ImageViewer';
+import HomeWorkSummaryCard from './components/home/HomeWorkSummaryCard';
 import { processImageUrl } from './utils/formatters';
 import { sanitizeUserError } from './utils/sanitizeUserError';
 import {
   loadMyOwnPayrollBundleLocalFirst,
   mergeProjectWageItems,
+  mergeWorkAssignmentWageItems,
   computeHelperStatement,
   getMonthBoundsDateStr,
   normalizeDateStr
@@ -92,7 +95,7 @@ function resolveRoleLabel(profile) {
   return profile.role || 'พนักงาน';
 }
 
-const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = true }) => {
+const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = true, rolePermissions = {}, onNavigateTasks = null }) => {
   const myStaffId = useMemo(
     () => String(userProfile?.staffCode || userProfile?.staff_code || userProfile?.id || '').trim(),
     [userProfile]
@@ -106,7 +109,7 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
   const currentYearMonth = useMemo(() => getCurrentYearMonth(), []);
   const todayStr = useMemo(() => getTodayDateStr(), []);
 
-  const [bundle, setBundle] = useState({ ledgerEntries: [], remoteProjectWages: [] });
+  const [bundle, setBundle] = useState({ ledgerEntries: [], remoteProjectWages: [], remoteWorkWages: [] });
   const [attendanceRows, setAttendanceRows] = useState([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isSyncing, setIsSyncing] = useState(() => Boolean(isActive && myStaffId));
@@ -181,9 +184,11 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
       });
     };
     window.addEventListener('f2u_helper_payroll_updated', onPayrollUpdated);
+    window.addEventListener('f2u_work_hub_updated', onPayrollUpdated);
     window.addEventListener('f2u_attendance_updated', onAttendanceUpdated);
     return () => {
       window.removeEventListener('f2u_helper_payroll_updated', onPayrollUpdated);
+      window.removeEventListener('f2u_work_hub_updated', onPayrollUpdated);
       window.removeEventListener('f2u_attendance_updated', onAttendanceUpdated);
     };
   }, [myStaffId, selectedYearMonth, todayStr]);
@@ -198,16 +203,22 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
     [bundle.remoteProjectWages, activities]
   );
 
+  const mergedWorkWages = useMemo(
+    () => mergeWorkAssignmentWageItems(bundle.remoteWorkWages || []),
+    [bundle.remoteWorkWages]
+  );
+
   const statement = useMemo(
     () =>
       computeHelperStatement({
         staffId: myStaffId,
         projectWageItems: mergedProjectWages,
+        workAssignmentWageItems: mergedWorkWages,
         ledgerEntries: bundle.ledgerEntries,
         startDate,
         endDate
       }),
-    [myStaffId, mergedProjectWages, bundle.ledgerEntries, startDate, endDate]
+    [myStaffId, mergedProjectWages, mergedWorkWages, bundle.ledgerEntries, startDate, endDate]
   );
 
   const todayRecord = useMemo(() => {
@@ -293,7 +304,7 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
     let paid = 0;
     let voucher = 0;
     for (const ev of timeline) {
-      if (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE') {
+      if (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE' || ev.kind === 'WORK_ASSIGNMENT') {
         if (ev.payoutStatus === 'paid') paid += 1;
         else unpaid += 1;
       } else if (ev.kind === 'ADVANCE' || ev.kind === 'SETTLEMENT') {
@@ -306,10 +317,16 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
   const filteredTimeline = useMemo(() => {
     const list = timeline.filter((ev) => {
       if (statusFilter === 'unpaid') {
-        return (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE') && ev.payoutStatus !== 'paid';
+        return (
+          (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE' || ev.kind === 'WORK_ASSIGNMENT') &&
+          ev.payoutStatus !== 'paid'
+        );
       }
       if (statusFilter === 'paid') {
-        return (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE') && ev.payoutStatus === 'paid';
+        return (
+          (ev.kind === 'DAILY_WAGE' || ev.kind === 'PROJECT_WAGE' || ev.kind === 'WORK_ASSIGNMENT') &&
+          ev.payoutStatus === 'paid'
+        );
       }
       if (statusFilter === 'voucher') {
         return ev.kind === 'ADVANCE' || ev.kind === 'SETTLEMENT';
@@ -527,8 +544,8 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
               </div>
             </div>
 
-            {/* Right: Desktop Utility Buttons + 3-Column Mini-Summary Strip */}
-            <div className="lg:w-[380px] xl:w-[480px] shrink-0 flex flex-col gap-3">
+            {/* Right: Desktop Utility Buttons + 4-Column Mini-Summary Strip */}
+            <div className="lg:w-[450px] xl:w-[540px] shrink-0 flex flex-col gap-3">
               <div className="hidden lg:flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -553,8 +570,8 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 divide-x divide-current/15 rounded-2xl bg-white/12 border border-current/15 backdrop-blur-md">
-                <div className="px-2.5 sm:px-4 py-3 text-center sm:text-left">
+              <div className="grid grid-cols-2 sm:grid-cols-4 rounded-2xl bg-white/12 border border-current/15 backdrop-blur-md overflow-hidden">
+                <div className="px-2.5 sm:px-3.5 py-3 text-center sm:text-left border-b sm:border-b-0 border-r border-current/15">
                   <p className="text-xs opacity-85 font-medium truncate">
                     เหมาทั้งวัน
                   </p>
@@ -575,7 +592,7 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                   )}
                 </div>
 
-                <div className="px-2.5 sm:px-4 py-3 text-center sm:text-left">
+                <div className="px-2.5 sm:px-3.5 py-3 text-center sm:text-left border-b sm:border-b-0 sm:border-r border-current/15">
                   <p className="text-xs opacity-85 font-medium truncate">
                     รายโปรเจกต์
                   </p>
@@ -596,7 +613,28 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                   )}
                 </div>
 
-                <div className="px-2.5 sm:px-4 py-3 text-center sm:text-left">
+                <div className="px-2.5 sm:px-3.5 py-3 text-center sm:text-left border-r border-current/15">
+                  <p className="text-xs opacity-85 font-medium truncate">
+                    รายชิ้นงาน
+                  </p>
+                  {showInitialSkeleton ? (
+                    <div className="mt-1.5 space-y-1.5 animate-pulse">
+                      <div className="h-4 w-16 rounded bg-current/20 mx-auto sm:mx-0" />
+                      <div className="h-3 w-10 rounded bg-current/15 mx-auto sm:mx-0" />
+                    </div>
+                  ) : (
+                    <>
+                      <p className="text-xs sm:text-sm font-bold tabular-nums mt-0.5 truncate">
+                        {formatMoney(statement.workAssignmentTotal)}
+                      </p>
+                      <p className="text-xs opacity-75 mt-0.5 tabular-nums">
+                        {statement.workAssignmentCount} งาน
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                <div className="px-2.5 sm:px-3.5 py-3 text-center sm:text-left">
                   <p className="text-xs opacity-85 font-medium truncate">
                     รับ/เบิกไปแล้ว
                   </p>
@@ -620,6 +658,13 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
             </div>
           </div>
         </section>
+
+        {/* Work Summary Card */}
+        <HomeWorkSummaryCard
+          userProfile={userProfile}
+          rolePermissions={rolePermissions}
+          onNavigateTasks={onNavigateTasks}
+        />
 
         {/* ROW 2 (Mobile & Tablet only): Compact 1-Row Clock-In / Clock-Out Card */}
         <section className="lg:hidden bg-white rounded-2xl border border-slate-200/80 shadow-sm px-3.5 py-3 flex flex-row items-center justify-between gap-3">
@@ -819,15 +864,19 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
               {filteredTimeline.map((ev) => {
                 const isDaily = ev.kind === 'DAILY_WAGE';
                 const isProject = ev.kind === 'PROJECT_WAGE';
+                const isWorkAssignment = ev.kind === 'WORK_ASSIGNMENT';
                 const isAdvance = ev.kind === 'ADVANCE';
                 const isSettlement = ev.kind === 'SETTLEMENT';
-                const isWork = isDaily || isProject;
+                const isWork = isDaily || isProject || isWorkAssignment;
 
                 let iconBg = 'bg-indigo-50 text-indigo-600 border-indigo-100';
                 let IconComp = Calendar;
                 if (isProject) {
                   iconBg = 'bg-teal-50 text-teal-600 border-teal-100';
                   IconComp = Briefcase;
+                } else if (isWorkAssignment) {
+                  iconBg = 'bg-sky-50 text-sky-600 border-sky-100';
+                  IconComp = ClipboardList;
                 } else if (isAdvance) {
                   iconBg = 'bg-violet-50 text-violet-600 border-violet-100';
                   IconComp = Wallet;
@@ -840,11 +889,18 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                 if (isProject) {
                   const prefix = ev.projectId ? `[${ev.projectId}] ` : '';
                   title = `${prefix}${ev.projectName || 'งานโปรเจกต์'}`;
+                } else if (isWorkAssignment) {
+                  title = `${ev.taskCode ? `[${ev.taskCode}] ` : ''}${ev.title || ev.note || 'ชิ้นงาน'}`;
                 } else if (isAdvance) {
                   title = 'เบิกล่วงหน้า / รับระหว่างงวด';
                 } else if (isSettlement) {
                   title = 'รับโอนเคลียร์ยอดค่าจ้าง';
                 }
+
+                const workProjectSubtitle =
+                  isWorkAssignment && (ev.projectId || ev.projectName)
+                    ? `${ev.projectId ? `[${ev.projectId}] ` : ''}${ev.projectName || ''}`.trim()
+                    : '';
 
                 const amountColor = isWork
                   ? ev.payoutStatus === 'paid'
@@ -878,6 +934,11 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                           <p className="text-sm font-bold text-slate-900 leading-snug break-words">
                             {title}
                           </p>
+                          {isWorkAssignment && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-sky-50 text-sky-700 border border-sky-200/80">
+                              ชิ้นงาน
+                            </span>
+                          )}
                           {ev.voucherNo && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums">
                               {ev.voucherNo}
@@ -885,7 +946,13 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                           )}
                         </div>
 
-                        {ev.note && (
+                        {workProjectSubtitle && (
+                          <p className="text-xs text-slate-500 mt-0.5 leading-relaxed break-words">
+                            โปรเจกต์: {workProjectSubtitle}
+                          </p>
+                        )}
+
+                        {!isWorkAssignment && ev.note && (
                           <p className="text-xs text-slate-500 mt-0.5 leading-relaxed break-words">
                             {ev.note}
                           </p>

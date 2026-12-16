@@ -42,40 +42,9 @@ import { useMediaQuery } from './hooks/useMediaQuery';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { artistFormSchema } from './schemas/artistSchema';
+import { uploadTutorialImageToDrive } from './utils/tutorialMedia.js';
 
 const GOOGLE_DRIVE_UPLOAD_URL = import.meta.env.VITE_GOOGLE_APPS_SCRIPT_URL || '';
-
-const fileToBase64 = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.readAsDataURL(file);
-  reader.onload = () => resolve(reader.result);
-  reader.onerror = (err) => reject(err);
-});
-
-const compressImage = (file, maxWidth = 800, quality = 0.82) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.readAsDataURL(file);
-  reader.onload = (event) => {
-    const img = new Image();
-    img.src = event.target.result;
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const scaleSize = maxWidth / img.width;
-      if (scaleSize < 1) {
-        canvas.width = maxWidth;
-        canvas.height = img.height * scaleSize;
-      } else {
-        canvas.width = img.width;
-        canvas.height = img.height;
-      }
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', quality));
-    };
-    img.onerror = (err) => reject(err);
-  };
-  reader.onerror = (err) => reject(err);
-});
 
 function Artists({
   artists = [],
@@ -152,49 +121,39 @@ function Artists({
       return;
     }
 
+    let previewUrl = '';
     setIsUploadingAvatar(true);
     try {
-      const base64Data = await compressImage(file, 800, 0.82);
+      previewUrl = URL.createObjectURL(file);
 
       // Show temporary preview immediately
-      setValue('avatar_url', base64Data, { shouldDirty: true });
+      setValue('avatar_url', previewUrl, { shouldDirty: true });
 
-      const cleanArtistName = (watchedName || 'artist').replace(/[^a-zA-Z0-9_\u0E00-\u0E7F]/g, '_');
-      const fileName = `artist_${cleanArtistName}_${Date.now()}.jpg`;
-      const mimeType = base64Data.split(',')[0].match(/:(.*?);/)?.[1] || 'image/jpeg';
+      const shortId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+          : Date.now().toString(36);
 
-      const response = await fetch(GOOGLE_DRIVE_UPLOAD_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'uploadAsset',
-          data: {
-            folderId: targetFolderId,
-            fileData: base64Data,
-            fileName: fileName,
-            mimeType: mimeType
-          }
-        })
-      });
-
-      const result = await response.json();
-      const hasValidDriveUrl = Boolean(
-        result.fileId || (result.url && !result.url.startsWith('data:'))
+      const uploaded = await uploadTutorialImageToDrive(
+        file,
+        targetFolderId,
+        GOOGLE_DRIVE_UPLOAD_URL,
+        'artist',
+        {
+          entityId: editingArtist?.id || 'artist',
+          part: 'avatar',
+          itemId: shortId
+        }
       );
-      if (result.status === 'success' && hasValidDriveUrl) {
-        const directUrl = result.fileId
-          ? `https://lh3.googleusercontent.com/d/${result.fileId}`
-          : result.url;
-        setValue('avatar_url', directUrl, { shouldDirty: true });
-        showToast('อัปโหลดรูปภาพไปยัง Google Drive สำเร็จ', 'success');
-      } else {
-        throw new Error(result.message || 'ไม่สามารถอัปโหลดไปยัง Google Drive ได้');
-      }
+
+      setValue('avatar_url', uploaded.url, { shouldDirty: true });
+      showToast('อัปโหลดรูปภาพไปยัง Google Drive สำเร็จ', 'success');
     } catch (err) {
       setValue('avatar_url', prevAvatar, { shouldDirty: false });
       console.error('Error uploading artist avatar:', err);
-      showToast('เกิดข้อผิดพลาดในการอัปโหลด: ' + err.message, 'error');
+      showToast('เกิดข้อผิดพลาดในการอัปโหลด: ' + (err?.message || 'กรุณาลองใหม่อีกครั้ง'), 'error');
     } finally {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
       setIsUploadingAvatar(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }

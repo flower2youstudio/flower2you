@@ -60,6 +60,8 @@ import ConfirmDialog from './components/common/ConfirmDialog';
 import ModernDateTimePicker from './components/common/ModernDateTimePicker';
 import StatusDropdown from './components/common/StatusDropdown';
 import Studio3DIcon from './components/common/Studio3DIcon';
+import LineMultiBotManager from './components/settings/LineMultiBotManager';
+import DiscordWebhookManager from './components/settings/DiscordWebhookManager';
 import { useModalCloseGuard } from './hooks/useModalCloseGuard';
 import { saveStaffSync, broadcastPermissionsUpdated, extractGoogleDriveFolderId, saveSettingsToSupabase } from './services/syncService';
 import { syncStudio3DConfigToLocalStorage } from './services/studio3dService';
@@ -69,15 +71,6 @@ import { applyThemeVariables, broadcastShopInfoSync } from './utils/themeManager
 import { parseCoordinatesFromInput, DEFAULT_FLOWER2U_HUB } from './Locations';
 
 // Custom Social Icons
-const LineIcon = ({ className }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" className={className}>
-    <path d="M64 27.487c0-14.32-14.355-25.97-32-25.97S0 13.168 0 27.487c0 12.837 11.384 23.588 26.762 25.62 1.042.225 2.46.688 2.82 1.578.322.81.21 2.076.103 2.894l-.457 2.74c-.14.81-.643 3.164 2.772 1.725s18.428-10.852 25.143-18.58h-.001C61.78 38.38 64 33.218 64 27.487" fill="currentColor"/>
-    <g fill="#fff">
-      <path d="M25.498 20.568h-2.245c-.344 0-.623.28-.623.623v13.943a.62.62 0 0 0 .623.62h2.245a.62.62 0 0 0 .623-.62V21.2c0-.343-.28-.623-.623-.623m15.45-.01h-2.244c-.345 0-.624.28-.624.623v8.284l-6.4-8.63c-.014-.022-.03-.043-.048-.063l-.004-.004a.4.4 0 0 0-.038-.038l-.044-.04c-.006-.004-.01-.008-.016-.012l-.032-.022-.02-.012-.033-.02c-.006-.002-.014-.006-.02-.01-.012-.006-.023-.012-.036-.016s-.014-.006-.02-.006c-.012-.006-.025-.008-.037-.012l-.022-.006c-.012-.002-.023-.006-.035-.008l-.026-.004c-.008-.002-.022-.004-.033-.004l-.032-.002c-.008 0-.014-.001-.022-.001h-2.244c-.344 0-.623.28-.623.623V35.13a.62.62 0 0 0 .623.62h2.244c.344 0 .624-.278.624-.62v-8.28l6.397 8.64a.63.63 0 0 0 .158.154c.018.014.032.022.045.03.006.004.012.008.018.01s.02.01.03.014.02.008.03.014l.06.022a.62.62 0 0 0 .168.022h2.244a.62.62 0 0 0 .623-.62V21.2c0-.343-.28-.623-.623-.623"/><path d="M20.087 32.264h-6.1V21.2c0-.344-.28-.623-.623-.623H11.12c-.344 0-.623.28-.623.623v13.942a.62.62 0 0 0 .174.431c.012.012.014.016.016.018.113.107.264.174.43.174h8.968c.344 0 .623-.28.623-.623v-2.245c0-.344-.278-.623-.623-.623m33.258-8.214c.344 0 .623-.28.623-.623V21.2c0-.344-.278-.623-.623-.623h-8.968c-.168 0-.32.067-.432.176-.012.01-.016.014-.018.018-.107.1-.173.262-.173.43v13.943a.62.62 0 0 0 .174.431l.016.016a.62.62 0 0 0 .431.174h8.968c.344 0 .623-.28.623-.623v-2.246c0-.344-.278-.623-.623-.623h-6.098v-2.357h6.098a.62.62 0 0 0 .623-.623V27.04c0-.344-.278-.624-.623-.624h-6.098V24.06h6.098z"/>
-    </g>
-  </svg>
-);
-
 const XIcon = ({ className }) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className={className}>
     <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
@@ -88,12 +81,6 @@ const WeChatIcon = ({ className }) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" fill="currentColor" className={className}>
     <path d="M200.803 111.88c-24.213 1.265-45.268 8.605-62.362 25.188-17.271 16.754-25.155 37.284-23 62.734-9.464-1.172-18.084-2.462-26.753-3.192-2.994-.252-6.547.106-9.083 1.537-8.418 4.75-16.488 10.113-26.053 16.092 1.755-7.938 2.891-14.889 4.902-21.575 1.479-4.914.794-7.649-3.733-10.849-29.066-20.521-41.318-51.232-32.149-82.85 8.483-29.25 29.315-46.989 57.621-56.236 38.635-12.62 82.054.253 105.547 30.927 8.485 11.08 13.688 23.516 15.063 38.224zm-111.437-9.852c.223-5.783-4.788-10.993-10.74-11.167-6.094-.179-11.106 4.478-11.284 10.483-.18 6.086 4.475 10.963 10.613 11.119 6.085.154 11.186-4.509 11.411-10.435zm58.141-11.171c-5.974.11-11.022 5.198-10.916 11.004.109 6.018 5.061 10.726 11.204 10.652 6.159-.074 10.83-4.832 10.772-10.977-.051-6.032-4.981-10.79-11.06-10.679z"/>
     <path d="M255.201 262.83c-7.667-3.414-14.7-8.536-22.188-9.318-7.459-.779-15.3 3.524-23.104 4.322-23.771 2.432-45.067-4.193-62.627-20.432-33.397-30.89-28.625-78.254 10.014-103.568 34.341-22.498 84.704-14.998 108.916 16.219 21.129 27.24 18.646 63.4-7.148 86.284-7.464 6.623-10.15 12.073-5.361 20.804.884 1.612.985 3.653 1.498 5.689zm-87.274-84.499c4.881.005 8.9-3.815 9.085-8.636.195-5.104-3.91-9.385-9.021-9.406-5.06-.023-9.299 4.318-9.123 9.346.166 4.804 4.213 8.69 9.059 8.696zm56.261-18.022c-4.736-.033-8.76 3.844-8.953 8.629-.205 5.117 3.772 9.319 8.836 9.332 4.898.016 8.768-3.688 8.946-8.562.19-5.129-3.789-9.364-8.829-9.399z"/>
-  </svg>
-);
-
-const TelegramIcon = ({ className }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className={className}>
-    <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
   </svg>
 );
 
@@ -174,11 +161,13 @@ export const DEFAULT_PERMISSION_MATRIX = {
   admin: {
     label: 'แอดมิน (Admin)',
     code: '11',
-    allowed_pages: ['Home', 'Calendar', 'Plans', 'Checklists', 'Studio3D', 'Finance', 'Quotations', 'Inventory', 'Locations', 'Artists', 'Customers', 'Staff', 'Analytics', 'Settings'],
+    allowed_pages: ['Home', 'Calendar', 'Plans', 'Checklists', 'Tasks', 'Tutorials', 'Studio3D', 'Finance', 'Quotations', 'Inventory', 'Locations', 'Artists', 'Customers', 'Staff', 'Analytics', 'Settings'],
     can_edit_pricing: true,
     can_delete_project: true,
     can_borrow_tools: true,
-    can_manage_users: true
+    can_manage_users: true,
+    can_manage_tasks: true,
+    can_manage_tutorials: true
   },
   technician: {
     label: 'ช่างจัดดอกไม้ (Technician)',
@@ -187,7 +176,9 @@ export const DEFAULT_PERMISSION_MATRIX = {
     can_edit_pricing: false,
     can_delete_project: false,
     can_borrow_tools: true,
-    can_manage_users: false
+    can_manage_users: false,
+    can_manage_tasks: false,
+    can_manage_tutorials: false
   },
   driver: {
     label: 'พนักงานจัดส่ง (Driver)',
@@ -196,7 +187,9 @@ export const DEFAULT_PERMISSION_MATRIX = {
     can_edit_pricing: false,
     can_delete_project: false,
     can_borrow_tools: false,
-    can_manage_users: false
+    can_manage_users: false,
+    can_manage_tasks: false,
+    can_manage_tutorials: false
   },
   accountant: {
     label: 'ฝ่ายบัญชี/การเงิน (Accountant)',
@@ -205,7 +198,9 @@ export const DEFAULT_PERMISSION_MATRIX = {
     can_edit_pricing: true,
     can_delete_project: false,
     can_borrow_tools: false,
-    can_manage_users: false
+    can_manage_users: false,
+    can_manage_tasks: false,
+    can_manage_tutorials: false
   }
 };
 
@@ -214,6 +209,8 @@ export const SYSTEM_MODULES = [
   { id: 'Calendar', label: 'ปฏิทิน & คิวงาน (Calendar)', tag: 'calendar', desc: 'ตารางคิวงานจัดดอกไม้ ส่งมอบ นัดหมาย' },
   { id: 'Plans', label: 'แผนงาน & โปรเจกต์ (Plans)', tag: 'plans', desc: 'การจัดการโปรเจกต์ สเปกจัดฉาก ช่างหน้างาน' },
   { id: 'Checklists', label: 'เช็กลิสต์เตรียมงาน (Checklists)', tag: 'checklists', desc: 'รายการเตรียมชิ้นงาน แยกพับธนบัตร และสแกนยืมเครื่องมือไปหน้างาน' },
+  { id: 'Tasks', label: 'งาน & มอบหมายงาน (Tasks)', tag: 'tasks', desc: 'รับงาน ส่งตรวจงาน ดูงานว่าง และตรวจติดตามงานทีม' },
+  { id: 'Tutorials', label: 'สินค้าและวิธีทำ (Products & Tutorials)', tag: 'tutorials', desc: 'จัดการสินค้า ชุดประกอบ รายการย่อย คู่มือวิธีทำ และค่าตอบแทนมาตรฐาน' },
   { id: 'Finance', label: 'การเงิน & รายรับ-รายจ่าย (Finance)', tag: 'finance', desc: 'ยอดจ้าง เงินศิลปิน รายจ่ายจริง กำไรสุทธิ สลิป' },
   { id: 'Quotations', label: 'คำนวณราคา (Pricing)', tag: 'quotations', desc: 'คำนวณต้นทุนฉาก/ดอกไม้ ประเมินราคาและออกใบเสนอราคา PDF' },
   { id: 'Studio3D', label: 'สตูดิโอ 3D (Studio 3D)', tag: 'studio3d', desc: 'ออกแบบฉาก 3 มิติ เค้กเงิน ดอกไม้ คำนวณราคา และส่งออกรูป/วิดีโอ' },
@@ -230,13 +227,15 @@ export const ACTION_PERMISSIONS = [
   { key: 'can_edit_pricing', label: 'แก้ไขราคา & ต้นทุน (Pricing/Quotes)', desc: 'อนุญาตให้กำหนดราคาขาย ปรับต้นทุน และแก้อัตรากำไร' },
   { key: 'can_delete_project', label: 'ลบโปรเจกต์งาน (Delete Projects)', desc: 'อนุญาตให้ลบงานหรือโปรเจกต์ออกจากระบบ' },
   { key: 'can_borrow_tools', label: 'เบิก-ยืมอุปกรณ์ในคลัง (Borrow Tools)', desc: 'อนุญาตให้ทำรายการยืม-คืนอุปกรณ์และพัสดุ' },
-  { key: 'can_manage_users', label: 'จัดการพนักงาน & สิทธิ์ (Manage Users)', desc: 'อนุญาตให้สร้าง/แก้ไขพนักงานและเปลี่ยนสิทธิ์การใช้งาน' }
+  { key: 'can_manage_users', label: 'จัดการพนักงาน & สิทธิ์ (Manage Users)', desc: 'อนุญาตให้สร้าง/แก้ไขพนักงานและเปลี่ยนสิทธิ์การใช้งาน' },
+  { key: 'can_manage_tasks', label: 'จัดการงานทุกคน & ตรวจงาน (Manage Tasks)', desc: 'อนุญาตให้มอบหมายงาน ตรวจงาน อนุมัติจ่าย และดูงานของทีมทั้งหมด' },
+  { key: 'can_manage_tutorials', label: 'จัดการสินค้าและวิธีทำ (Manage Products & Tutorials)', desc: 'อนุญาตให้เพิ่ม แก้ไข และลบสินค้า รายการย่อย และวิธีทำ' }
 ];
 
 const SETTINGS_CATEGORIES = [
   { id: 'permissions', label: 'สิทธิ์และบทบาท', icon: Shield, desc: 'กำหนดสิทธิ์การเข้าถึงแต่ละหน้าจอของทุกตำแหน่ง' },
   { id: 'shop', label: 'ข้อมูลร้าน & แบรนด์', icon: StoreIcon, desc: 'โลโก้ ชื่อร้าน ข้อมูลติดต่อ โซเชียล และธีมสี' },
-  { id: 'integrations', label: 'การเชื่อมต่อ & บอท', icon: Bot, desc: 'Google Drive, สตูดิโอ 3D, LINE Bot, Telegram' },
+  { id: 'integrations', label: 'การเชื่อมต่อ & บอท', icon: Bot, desc: 'Google Drive, สตูดิโอ 3D, LINE Multi-Bot, Discord' },
   { id: 'options', label: 'ตัวเลือกระบบ', icon: Sliders, desc: 'หมวดหมู่งาน หมวดหมู่ค่าใช้จ่าย และสถานะงาน' },
   { id: 'database', label: 'ฐานข้อมูล & ซิงค์', icon: Database, desc: 'สถานะการเชื่อมต่อ แคชในเครื่อง และการสำรองข้อมูล' }
 ];
@@ -250,6 +249,8 @@ const DRIVE_FOLDER_TYPES = [
   { value: 'artists', label: 'รูปโปรไฟล์ศิลปิน' },
   { value: 'studio3d', label: 'รูป PNG & พรีวิว สตูดิโอ 3D' },
   { value: 'studio3d_music', label: 'เพลงประกอบวิดีโอ สตูดิโอ 3D' },
+  { value: 'tutorials', label: 'สื่อสินค้าและวิธีทำ (รูปสินค้า รูปประกอบ & วิดีโอ)' },
+  { value: 'line_bot_qr', label: 'รูป QR เพิ่มเพื่อน LINE Bot' },
   { value: 'assets', label: 'โลโก้ร้าน / ไฟล์ตกแต่ง (Assets)' },
   { value: 'custom', label: 'อื่นๆ (ยังไม่ผูกช่องทางอัปโหลด)' }
 ];
@@ -553,15 +554,8 @@ function Settings({
   saveSystemSettings,
   assetsDriveFolderId,
   setAssetsDriveFolderId,
-  lineBotToken,
-  setLineBotToken,
-  telegramBotToken,
-  setTelegramBotToken,
   deployUrl,
   setDeployUrl,
-  telegramChatId,
-  setTelegramChatId,
-  handleFetchTelegramId,
   webAppUrl,
   setWebAppUrl,
   studio3dAppUrl = '/studio-3d-app/',
@@ -588,10 +582,19 @@ function Settings({
   handleLogout,
   processImageUrl = (url) => url,
   defaultCategory = 'permissions',
-  onUpdateUserProfile = null
+  onUpdateUserProfile = null,
+  rolePermissions = {},
+  staffList = [],
+  lineBotQrFolderId = '',
+  driveUploadUrl = ''
 }) {
   const [activeCategory, setActiveCategory] = useState(defaultCategory || 'permissions');
   const displayedDriveFolders = driveFolders.some(f => f.type === 'inventory') ? driveFolders : [...driveFolders, {id: 'f_inventory', name: 'รูปสินค้าในคลัง', type: 'inventory', folderId: ''}];
+  const isAdminUser = Boolean(rolePermissions?.isAdmin || String(userProfile?.role || '').toLowerCase() === 'admin');
+  const resolvedLineBotQrFolderId =
+    lineBotQrFolderId ||
+    (displayedDriveFolders || []).find((f) => f?.type === 'line_bot_qr' && f?.folderId)?.folderId ||
+    '';
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [isSavingStudio3D, setIsSavingStudio3D] = useState(false);
 
@@ -731,7 +734,9 @@ function Settings({
       can_edit_pricing: false,
       can_delete_project: false,
       can_borrow_tools: true,
-      can_manage_users: false
+      can_manage_users: false,
+      can_manage_tasks: false,
+      can_manage_tutorials: false
     }
   });
   const watchedNewRole = watchRole();
@@ -753,9 +758,14 @@ function Settings({
       try {
         const client = getActiveClient();
         if (!client) return;
-        const { data, error } = await client
+        let { data, error } = await client
           .from('roles')
-          .select('id,name,label,code,allowed_pages,can_edit_pricing,can_delete_project,can_borrow_tools,can_manage_users,is_system_role');
+          .select('id,name,label,code,allowed_pages,can_edit_pricing,can_delete_project,can_borrow_tools,can_manage_users,can_manage_tasks,can_manage_tutorials,is_system_role');
+        if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+          ({ data, error } = await client
+            .from('roles')
+            .select('id,name,label,code,allowed_pages,can_edit_pricing,can_delete_project,can_borrow_tools,can_manage_users,is_system_role'));
+        }
         if (!error && Array.isArray(data) && data.length > 0) {
           setPermissionMatrix(prev => {
             const cloudMatrix = {};
@@ -772,6 +782,8 @@ function Settings({
                 can_delete_project: r.can_delete_project !== undefined ? !!r.can_delete_project : !!def.can_delete_project,
                 can_borrow_tools: r.can_borrow_tools !== undefined ? !!r.can_borrow_tools : (def.can_borrow_tools !== undefined ? def.can_borrow_tools : true),
                 can_manage_users: r.can_manage_users !== undefined ? !!r.can_manage_users : !!def.can_manage_users,
+                can_manage_tasks: r.can_manage_tasks !== undefined ? !!r.can_manage_tasks : !!def.can_manage_tasks,
+                can_manage_tutorials: r.can_manage_tutorials !== undefined ? !!r.can_manage_tutorials : !!def.can_manage_tutorials,
                 is_system_role: ['admin', 'technician', 'driver', 'accountant'].includes(r.name) || !!r.is_system_role
               };
             });
@@ -857,10 +869,21 @@ function Settings({
           can_delete_project: !!p.can_delete_project,
           can_borrow_tools: !!p.can_borrow_tools,
           can_manage_users: !!p.can_manage_users,
+          can_manage_tasks: !!p.can_manage_tasks,
+          can_manage_tutorials: !!p.can_manage_tutorials,
           is_system_role: p.is_system_role !== undefined ? p.is_system_role : ['admin', 'technician', 'driver', 'accountant'].includes(roleName)
         }));
         if (rolePayloads.length > 0) {
-          const { error: upsertError } = await client.from('roles').upsert(rolePayloads, { onConflict: 'name' });
+          let { error: upsertError } = await client.from('roles').upsert(rolePayloads, { onConflict: 'name' });
+          if (upsertError && (upsertError.code === '42703' || upsertError.code === 'PGRST204')) {
+            const legacyPayloads = rolePayloads.map((item) => {
+              const copy = { ...item };
+              delete copy.can_manage_tasks;
+              delete copy.can_manage_tutorials;
+              return copy;
+            });
+            ({ error: upsertError } = await client.from('roles').upsert(legacyPayloads, { onConflict: 'name' }));
+          }
           if (upsertError) {
             throw new Error(upsertError.message || 'ไม่สามารถบันทึกสิทธิ์ลงระบบได้');
           }
@@ -903,7 +926,9 @@ function Settings({
       can_edit_pricing: false,
       can_delete_project: false,
       can_borrow_tools: true,
-      can_manage_users: false
+      can_manage_users: false,
+      can_manage_tasks: false,
+      can_manage_tutorials: false
     });
     setIsAddRoleModalOpen(true);
   };
@@ -929,6 +954,8 @@ function Settings({
       can_delete_project: !!allRoleValues.can_delete_project,
       can_borrow_tools: !!allRoleValues.can_borrow_tools,
       can_manage_users: !!allRoleValues.can_manage_users,
+      can_manage_tasks: !!allRoleValues.can_manage_tasks,
+      can_manage_tutorials: !!allRoleValues.can_manage_tutorials,
       is_system_role: false
     };
 
@@ -945,7 +972,7 @@ function Settings({
     try {
       const client = getActiveClient();
       if (client) {
-        await client.from('roles').upsert({
+        const rolePayload = {
           name: roleKey,
           label: newRole.label,
           code: newRole.code,
@@ -955,8 +982,17 @@ function Settings({
           can_delete_project: newRole.can_delete_project,
           can_borrow_tools: newRole.can_borrow_tools,
           can_manage_users: newRole.can_manage_users,
+          can_manage_tasks: newRole.can_manage_tasks,
+          can_manage_tutorials: newRole.can_manage_tutorials,
           is_system_role: false
-        }, { onConflict: 'name' });
+        };
+        const { error: createErr } = await client.from('roles').upsert(rolePayload, { onConflict: 'name' });
+        if (createErr && (createErr.code === '42703' || createErr.code === 'PGRST204')) {
+          const legacyRolePayload = { ...rolePayload };
+          delete legacyRolePayload.can_manage_tasks;
+          delete legacyRolePayload.can_manage_tutorials;
+          await client.from('roles').upsert(legacyRolePayload, { onConflict: 'name' });
+        }
       }
     } catch (err) {
       console.warn('Could not save new role to Supabase:', err);
@@ -2082,79 +2118,17 @@ function Settings({
                 </div>
               </div>
 
-              {/* Chatbot AI (LINE & Telegram) */}
-              <div className="bg-white p-6 sm:p-8 rounded-2xl sm:rounded-[2rem] border border-slate-200/80 shadow-sm space-y-6">
-                <h2 className="text-xl font-black text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-4">
-                  <Bot className="w-5 h-5 text-sky-600" />
-                  <span>การเชื่อมต่อ LINE Bot &amp; Telegram Bot</span>
-                </h2>
-
-                <div className="grid grid-cols-1 gap-6">
-                  {/* LINE Bot */}
-                  <div className="p-4 bg-emerald-50/50 rounded-2xl border border-emerald-100 space-y-3">
-                    <div className="flex items-center gap-2">
-                      <LineIcon className="w-5 h-5 text-emerald-600" />
-                      <h4 className="font-bold text-sm text-slate-800">LINE Messaging API (Line Bot)</h4>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Channel Access Token</label>
-                      <input
-                        type="password"
-                        value={lineBotToken || ''}
-                        onChange={(e) => setLineBotToken(e.target.value)}
-                        placeholder="วาง Channel Access Token จาก LINE Developers"
-                        className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Telegram Bot */}
-                  <div className="p-4 bg-sky-50/50 rounded-2xl border border-sky-100 space-y-3">
-                    <div className="flex items-center gap-2">
-                      <TelegramIcon className="w-5 h-5 text-sky-600" />
-                      <h4 className="font-bold text-sm text-slate-800">Telegram Bot Notifications</h4>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Bot Token</label>
-                        <input
-                          type="password"
-                          value={telegramBotToken || ''}
-                          onChange={(e) => setTelegramBotToken(e.target.value)}
-                          placeholder="123456789:ABCdef..."
-                          className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Chat ID</label>
-                        <input
-                          type="text"
-                          value={telegramChatId || ''}
-                          onChange={(e) => setTelegramChatId(e.target.value)}
-                          placeholder="-100xxxxxxxxx"
-                          className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      saveSystemSettings('line_bot_token', lineBotToken);
-                      saveSystemSettings('telegram_bot_token', telegramBotToken);
-                      saveSystemSettings('telegram_chat_id', telegramChatId);
-                      showToast('บันทึกการตั้งค่าบอทเรียบร้อยแล้ว', 'success');
-                    }}
-                    className="px-5 py-2 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-700 hover:to-purple-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md shadow-violet-200/50 transition flex items-center gap-2 cursor-pointer"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>บันทึกการตั้งค่าบอท</span>
-                  </button>
-                </div>
-              </div>
+              {isAdminUser && (
+                <>
+                  <LineMultiBotManager
+                    staffList={staffList}
+                    lineBotQrFolderId={resolvedLineBotQrFolderId}
+                    driveUploadUrl={driveUploadUrl || deployUrl || ''}
+                    onToast={showToast}
+                  />
+                  <DiscordWebhookManager onToast={showToast} />
+                </>
+              )}
             </div>
           )}
 

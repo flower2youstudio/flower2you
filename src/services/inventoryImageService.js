@@ -1,3 +1,5 @@
+import { uploadTutorialImageToDrive } from '../utils/tutorialMedia.js';
+
 // Reuse the shop's Apps Script upload endpoint; only a Drive URL reaches Supabase.
 export function resolveInventoryImageFolder(folders = [], assetsFallback = '') {
   return (folders.find(f => f.type === 'inventory' && f.folderId?.trim())?.folderId
@@ -39,13 +41,26 @@ export async function prepareInventoryImage(file) {
   } finally { URL.revokeObjectURL(localUrl); }
 }
 
-export async function uploadInventoryImage(file, { folderId, scriptUrl }, {
-  prepare = prepareInventoryImage, fetchImpl = fetch
-} = {}) {
+export async function uploadInventoryImage(file, { folderId, scriptUrl, itemId = '' }, injected = {}) {
   if (!folderId || !/^[\w-]+$/.test(folderId)) throw new Error('ตั้งค่า Folder ID รูปสินค้าใน Settings ก่อน');
   let endpoint;
   try { endpoint = new URL(scriptUrl); } catch { throw new Error('ยังไม่ได้ตั้งค่าระบบอัปโหลด Google Drive'); }
   if (endpoint.protocol !== 'https:' || endpoint.hostname !== 'script.google.com' || !endpoint.pathname.endsWith('/exec')) throw new Error('URL อัปโหลด Google Drive ไม่ถูกต้อง');
+
+  if (!injected?.prepare && !injected?.fetchImpl) {
+    if (!file?.type?.startsWith('image/')) throw new Error('เลือกรูป JPG, PNG หรือ WebP');
+    if (!file.size || file.size > 50 * 1024 * 1024) throw new Error('รูปต้องมีขนาดไม่เกิน 50 MB');
+    const uploaded = await uploadTutorialImageToDrive(file, folderId, endpoint.href, 'inventory', {
+      entityId: itemId || 'inventory',
+      itemId: crypto.randomUUID()
+    });
+    const safeUrl = inventoryImageUrl(uploaded?.url);
+    if (!safeUrl) throw new Error('Google Drive ไม่ได้ส่ง URL รูปที่ใช้งานได้');
+    return safeUrl;
+  }
+
+  const prepare = injected.prepare || prepareInventoryImage;
+  const fetchImpl = injected.fetchImpl || fetch;
   const fileData = await prepare(file);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);

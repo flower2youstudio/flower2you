@@ -1748,7 +1748,7 @@ export default function Inventory({
         lockItemType={creatingToolForPrint}
         supportsItemImages={capabilities.item_images === true}
         imageUploadReady={Boolean(inventoryImageFolderId && driveUploadUrl)}
-        onUploadImage={(file) => uploadInventoryImage(file, {folderId: inventoryImageFolderId, scriptUrl: driveUploadUrl})}
+        onUploadImage={(file) => uploadInventoryImage(file, {folderId: inventoryImageFolderId, scriptUrl: driveUploadUrl, itemId: editingItem?.id || ''})}
       />}
 
       {/* Stock Receive / Adjust Modal */}

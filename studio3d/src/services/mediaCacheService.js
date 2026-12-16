@@ -6,6 +6,11 @@ const RAW_DRIVE_ID_RE = /^[a-zA-Z0-9_-]{15,}$/;
 const FOLDER_ID_RE = /^[a-zA-Z0-9_-]{8,}$/;
 const REQUEST_TIMEOUT_MS = 60000;
 const ASSET_BATCH_SIZE = 4;
+const DIRECT_CHUNK_BYTES = 8 * 1024 * 1024;
+const MAX_DIRECT_FILE_BYTES = 500 * 1024 * 1024;
+const MAX_LEGACY_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_AUDIO_DIRECT_BYTES = 100 * 1024 * 1024;
+const MAX_AUDIO_LEGACY_BYTES = 20 * 1024 * 1024;
 
 /**
  * Extracts a Google Drive file ID from a raw ID or Drive/lh3 URL.
@@ -372,17 +377,438 @@ function normalizeFetchedAssetPayload(raw, fallbackFileId = '') {
   };
 }
 
+function mimeTypeToExt(mimeType, fallback = 'png') {
+  const lower = String(mimeType || '').toLowerCase();
+  if (lower.includes('png')) return 'png';
+  if (lower.includes('webp')) return 'webp';
+  if (lower.includes('jpeg') || lower.includes('jpg')) return 'jpg';
+  if (lower.includes('gif')) return 'gif';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  if (lower.includes('wav')) return 'wav';
+  if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+  return fallback;
+}
+
+function getBrowserOrigin() {
+  try {
+    const origin = globalThis.location?.origin;
+    if (typeof origin === 'string' && /^https?:\/\/[^/\s]+$/i.test(origin)) {
+      return origin;
+    }
+  } catch {
+    // Non-browser environment
+  }
+  return '';
+}
+
+function createLegacyAppsScriptError(message = 'บริการอัปโหลดยังไม่รองรับการอัปโหลดแบบตรง') {
+  const err = new Error(message);
+  err.code = 'LEGACY_APPS_SCRIPT';
+  return err;
+}
+
+function parseUploadedDriveFileId(responseText) {
+  try {
+    const parsed = JSON.parse(responseText || '{}');
+    return extractDriveFileId(parsed?.id || parsed?.fileId || '');
+  } catch {
+    return '';
+  }
+}
+
+async function sendBinaryPutChunk({ uploadUrl, body, contentType, contentRange, signal }) {
+  if (signal?.aborted) {
+    const abortErr = new Error('ยกเลิกการอัปโหลดแล้ว');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
+  if (typeof XMLHttpRequest !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const cleanup = () => {
+        if (signal && onAbort) {
+          signal.removeEventListener('abort', onAbort);
+        }
+      };
+      const onAbort = () => {
+        try {
+          xhr.abort();
+        } catch {
+          // Ignore abort errors
+        }
+      };
+
+      xhr.open('PUT', uploadUrl, true);
+      if (contentType) {
+        xhr.setRequestHeader('Content-Type', contentType);
+      }
+      if (contentRange) {
+        xhr.setRequestHeader('Content-Range', contentRange);
+      }
+
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      xhr.onload = () => {
+        cleanup();
+        resolve({
+          status: xhr.status,
+          responseText: xhr.responseText || '',
+          rangeHeader: xhr.getResponseHeader('Range') || '',
+        });
+      };
+      xhr.onerror = () => {
+        cleanup();
+        reject(new Error('ไม่สามารถส่งไฟล์ไปยังระบบจัดเก็บได้ กรุณาลองใหม่อีกครั้ง'));
+      };
+      xhr.onabort = () => {
+        cleanup();
+        const abortErr = new Error('ยกเลิกการอัปโหลดแล้ว');
+        abortErr.name = 'AbortError';
+        reject(abortErr);
+      };
+      xhr.send(body);
+    });
+  }
+
+  const headers = {};
+  if (contentType) {
+    headers['Content-Type'] = contentType;
+  }
+  if (contentRange) {
+    headers['Content-Range'] = contentRange;
+  }
+
+  const response = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers,
+    body,
+    signal,
+  });
+  const responseText = typeof response.text === 'function' ? await response.text() : '';
+  const rangeHeader =
+    response.headers?.get?.('Range') || response.headers?.get?.('range') || '';
+
+  return {
+    status: response.status,
+    responseText,
+    rangeHeader,
+  };
+}
+
+async function uploadBinaryBlobToSessionUri({ blob, mimeType, uploadUrl, signal }) {
+  const totalSize = Number(blob?.size) || 0;
+  if (!blob || totalSize <= 0 || !uploadUrl) {
+    throw new Error('ข้อมูลไฟล์ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+  }
+
+  const resolvedMime = String(mimeType || blob.type || 'application/octet-stream').trim();
+
+  if (totalSize <= DIRECT_CHUNK_BYTES) {
+    const res = await sendBinaryPutChunk({
+      uploadUrl,
+      body: blob,
+      contentType: resolvedMime,
+      signal,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error('ไม่สามารถอัปโหลดไฟล์ไปยังระบบจัดเก็บได้ กรุณาลองใหม่อีกครั้ง');
+    }
+    const driveFileId = parseUploadedDriveFileId(res.responseText);
+    if (!driveFileId) {
+      throw new Error('ระบบไม่ได้รับรหัสไฟล์ที่ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
+    }
+    return { driveFileId };
+  }
+
+  let offset = 0;
+  while (offset < totalSize) {
+    const end = Math.min(offset + DIRECT_CHUNK_BYTES, totalSize);
+    const chunk = blob.slice(offset, end, resolvedMime);
+    const contentRange = `bytes ${offset}-${end - 1}/${totalSize}`;
+
+    const res = await sendBinaryPutChunk({
+      uploadUrl,
+      body: chunk,
+      contentType: resolvedMime,
+      contentRange,
+      signal,
+    });
+
+    if (res.status >= 200 && res.status < 300) {
+      const driveFileId = parseUploadedDriveFileId(res.responseText);
+      if (!driveFileId) {
+        throw new Error('ระบบไม่ได้รับรหัสไฟล์ที่ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
+      }
+      return { driveFileId };
+    }
+
+    if (res.status === 308) {
+      const match = String(res.rangeHeader || '').match(/bytes=\d+-(\d+)/i);
+      const nextOffset = match ? Number(match[1]) + 1 : end;
+      offset = nextOffset > offset ? nextOffset : end;
+      continue;
+    }
+
+    throw new Error('ไม่สามารถอัปโหลดไฟล์ไปยังระบบจัดเก็บได้ กรุณาลองใหม่อีกครั้ง');
+  }
+
+  throw new Error('ระบบไม่ได้รับรหัสไฟล์ที่ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
+}
+
 /**
- * Uploads an image Data URL to Google Drive via Apps Script #1 and caches the blob locally.
+ * Direct Binary Resumable Upload engine (Zero Base64):
+ * 1) Single batch `createUploadSessions` on Apps Script #1
+ * 2) Parallel raw binary `PUT` directly to Google Drive resumable session URIs
+ * 3) Single batch `finalizeUploads` to set public viewer permissions
  */
-export async function uploadImageDataUrlToDrive(
-  dataUrl,
-  { fileName, folderId, uploadScriptUrl } = {}
-) {
-  const parsed = parseDataUrlMeta(dataUrl);
+export async function uploadBlobsDirectToDrive({
+  files = [],
+  folderId,
+  uploadScriptUrl,
+  concurrency = 4,
+  signal,
+} = {}) {
+  const list = Array.isArray(files) ? files : [];
+  if (list.length === 0) return [];
+
+  const cleanFolderId = extractDriveFolderId(folderId);
+  if (!cleanFolderId || !FOLDER_ID_RE.test(cleanFolderId)) {
+    throw new Error('กรุณาตั้งค่าโฟลเดอร์จัดเก็บไฟล์ก่อนอัปโหลด');
+  }
+
+  if (!validateAppsScriptUrl(uploadScriptUrl)) {
+    throw new Error('ยังไม่ได้ตั้งค่าลิงก์บริการอัปโหลดไฟล์ หรือลิงก์ไม่ถูกต้อง');
+  }
+
+  const normalized = list.map((item, idx) => {
+    const blob = item?.blob;
+    const size = Number(blob?.size) || 0;
+    if (!blob || size <= 0) {
+      throw new Error('ไม่พบข้อมูลไฟล์สำหรับอัปโหลด กรุณาลองใหม่อีกครั้ง');
+    }
+    if (size > MAX_DIRECT_FILE_BYTES) {
+      throw new Error('ไฟล์มีขนาดใหญ่เกิน 500 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
+    }
+    const mimeType = String(item?.mimeType || blob.type || 'application/octet-stream').trim();
+    const ext = mimeTypeToExt(mimeType, 'bin');
+    const fileName = String(
+      item?.fileName || blob.name || `studio3d_${Date.now()}_${idx}.${ext}`
+    ).trim();
+    const clientId = String(item?.clientId || `s3d_${idx}`);
+    return { index: idx, clientId, blob, mimeType, fileName };
+  });
+
+  const scriptEndpoint = uploadScriptUrl.trim();
+
+  // Step 1: Create resumable upload sessions in one batch
+  const sessionResp = await postAppsScriptJson(scriptEndpoint, {
+    action: 'createUploadSessions',
+    origin: getBrowserOrigin(),
+    files: normalized.map((n) => ({
+      clientId: n.clientId,
+      folderId: cleanFolderId,
+      fileName: n.fileName,
+      mimeType: n.mimeType,
+      fileSize: n.blob.size,
+    })),
+  });
+
+  if (
+    sessionResp?.status === 'error' &&
+    /unknown action/i.test(String(sessionResp?.message || ''))
+  ) {
+    throw createLegacyAppsScriptError();
+  }
+
+  if (sessionResp?.status !== 'success' || !Array.isArray(sessionResp?.sessions)) {
+    console.warn('Studio 3D createUploadSessions failed:', {
+      status: sessionResp?.status,
+      message: sessionResp?.message,
+    });
+    throw new Error('ไม่สามารถเตรียมการอัปโหลดไฟล์ได้ กรุณาลองใหม่อีกครั้ง');
+  }
+
+  const sessionByClientId = new Map();
+  for (const s of sessionResp.sessions) {
+    if (s && s.clientId !== undefined) {
+      sessionByClientId.set(String(s.clientId), s);
+    }
+  }
+
+  const uploadTasks = normalized.map((entry, idx) => {
+    const session = sessionByClientId.get(entry.clientId) || sessionResp.sessions[idx];
+    if (!session?.success || !session?.sessionUri) {
+      console.warn('Studio 3D upload session rejected:', {
+        fileName: entry.fileName,
+        error: session?.error,
+      });
+      throw new Error('ไม่สามารถเตรียมการอัปโหลดไฟล์ได้ กรุณาลองใหม่อีกครั้ง');
+    }
+    return {
+      ...entry,
+      sessionUri: String(session.sessionUri),
+      fileName: String(session.fileName || entry.fileName),
+    };
+  });
+
+  // Step 2: Upload raw binary blobs in parallel (bounded worker pool, preserving input order)
+  const uploadedIds = new Array(uploadTasks.length);
+  const maxWorkers = Math.max(1, Math.min(8, Number(concurrency) || 4));
+  let cursor = 0;
+
+  const workers = Array.from({ length: Math.min(maxWorkers, uploadTasks.length) }, async () => {
+    while (cursor < uploadTasks.length) {
+      const idx = cursor;
+      cursor += 1;
+      const task = uploadTasks[idx];
+      const { driveFileId } = await uploadBinaryBlobToSessionUri({
+        blob: task.blob,
+        mimeType: task.mimeType,
+        uploadUrl: task.sessionUri,
+        signal,
+      });
+      uploadedIds[idx] = driveFileId;
+    }
+  });
+
+  await Promise.all(workers);
+
+  // Step 3: Finalize permissions in one batch
+  const finalizeResp = await postAppsScriptJson(scriptEndpoint, {
+    action: 'finalizeUploads',
+    fileIds: uploadedIds,
+  });
+
+  if (
+    finalizeResp?.status === 'error' &&
+    /unknown action/i.test(String(finalizeResp?.message || ''))
+  ) {
+    throw createLegacyAppsScriptError();
+  }
+
+  if (finalizeResp?.status !== 'success') {
+    console.warn('Studio 3D finalizeUploads failed:', {
+      status: finalizeResp?.status,
+      message: finalizeResp?.message,
+    });
+    throw new Error('ไม่สามารถตั้งค่าสิทธิ์ไฟล์ที่อัปโหลดได้ กรุณาลองใหม่อีกครั้ง');
+  }
+
+  const finalizedList = Array.isArray(finalizeResp.files) ? finalizeResp.files : [];
+  const finalizedById = new Map();
+  for (const item of finalizedList) {
+    const fid = extractDriveFileId(item?.fileId || item?.id);
+    if (fid) {
+      finalizedById.set(fid, item);
+    }
+  }
+
+  return uploadTasks.map((task, idx) => {
+    const driveFileId = uploadedIds[idx];
+    const fin = finalizedById.get(driveFileId) || finalizedList[idx] || null;
+    if (fin && fin.success === false) {
+      console.warn('Studio 3D finalize item failed:', {
+        fileId: driveFileId,
+        error: fin.error,
+      });
+      throw new Error('ไม่สามารถตั้งค่าสิทธิ์ไฟล์ที่อัปโหลดได้ กรุณาลองใหม่อีกครั้ง');
+    }
+    const imageUrl = buildDriveDisplayUrl(driveFileId);
+    return {
+      driveFileId,
+      fileName: task.fileName,
+      mimeType: task.mimeType,
+      url: imageUrl,
+      imageUrl,
+      previewUrl: fin?.previewUrl || `https://drive.google.com/file/d/${driveFileId}/preview`,
+      viewUrl: fin?.viewUrl || `https://drive.google.com/file/d/${driveFileId}/view`,
+      thumbnailUrl: fin?.thumbnailUrl || `https://drive.google.com/thumbnail?id=${driveFileId}&sz=w800`,
+    };
+  });
+}
+
+function normalizeImageUploadInput(dataUrlOrBlob, { fileName, mimeType } = {}) {
+  if (typeof Blob !== 'undefined' && dataUrlOrBlob instanceof Blob) {
+    const resolvedMime = String(mimeType || dataUrlOrBlob.type || 'image/png').trim();
+    const ext = mimeTypeToExt(resolvedMime, 'png');
+    const safeFileName = String(
+      fileName || dataUrlOrBlob.name || `studio3d_${Date.now()}.${ext}`
+    ).trim();
+    return {
+      blob: dataUrlOrBlob,
+      mimeType: resolvedMime,
+      fileName: safeFileName,
+      canonicalDataUrl: '',
+    };
+  }
+
+  const parsed = parseDataUrlMeta(dataUrlOrBlob);
   if (!parsed) {
     throw new Error('รูปแบบไฟล์รูปภาพไม่ถูกต้อง กรุณาเลือกรูปภาพใหม่อีกครั้ง');
   }
+
+  const resolvedMime = String(mimeType || parsed.mimeType || 'image/png').trim();
+  const ext = mimeTypeToExt(resolvedMime, 'png');
+  const safeFileName = String(fileName || `studio3d_${Date.now()}.${ext}`).trim();
+  const canonicalDataUrl = `data:${resolvedMime};base64,${parsed.base64}`;
+  const blob = dataUrlToBlob(canonicalDataUrl);
+
+  return {
+    blob,
+    mimeType: resolvedMime,
+    fileName: safeFileName,
+    canonicalDataUrl,
+  };
+}
+
+async function uploadSingleAssetLegacy({
+  canonicalDataUrl,
+  fileName,
+  mimeType,
+  folderId,
+  uploadScriptUrl,
+}) {
+  const result = await postAppsScriptJson(uploadScriptUrl.trim(), {
+    action: 'uploadAsset',
+    data: {
+      folderId,
+      fileData: canonicalDataUrl,
+      fileName,
+      mimeType,
+    },
+  });
+
+  if (result?.status !== 'success') {
+    console.warn('Studio 3D image upload rejected:', {
+      status: result?.status,
+      message: result?.message,
+      mimeType,
+      fileName,
+    });
+    throw new Error('ไม่สามารถอัปโหลดรูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+  }
+
+  const driveFileId = extractDriveFileId(result.fileId || result.id || result.url);
+  if (!driveFileId) {
+    throw new Error('ระบบไม่ได้รับรหัสไฟล์รูปภาพที่ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
+  }
+
+  return driveFileId;
+}
+
+/**
+ * Uploads an image Blob/File or Data URL to Google Drive via Direct Binary Resumable Upload
+ * (with silent legacy fallback) and caches the blob locally.
+ */
+export async function uploadImageDataUrlToDrive(
+  dataUrlOrBlob,
+  { fileName, folderId, uploadScriptUrl, mimeType } = {}
+) {
+  const normalized = normalizeImageUploadInput(dataUrlOrBlob, { fileName, mimeType });
 
   const cleanFolderId = extractDriveFolderId(folderId);
   if (!cleanFolderId || !FOLDER_ID_RE.test(cleanFolderId)) {
@@ -393,59 +819,171 @@ export async function uploadImageDataUrlToDrive(
     throw new Error('ยังไม่ได้ตั้งค่าลิงก์บริการอัปโหลดรูปภาพ หรือลิงก์ไม่ถูกต้อง');
   }
 
-  const ext = parsed.mimeType.includes('png')
-    ? 'png'
-    : parsed.mimeType.includes('webp')
-      ? 'webp'
-      : 'jpg';
-  const safeFileName = String(fileName || `studio3d_${Date.now()}.${ext}`).trim();
-
-  const canonicalDataUrl = `data:${parsed.mimeType};base64,${parsed.base64}`;
-  const result = await postAppsScriptJson(uploadScriptUrl.trim(), {
-    action: 'uploadAsset',
-    data: {
+  let driveFileId = '';
+  try {
+    const [uploaded] = await uploadBlobsDirectToDrive({
+      files: [
+        {
+          blob: normalized.blob,
+          fileName: normalized.fileName,
+          mimeType: normalized.mimeType,
+        },
+      ],
       folderId: cleanFolderId,
-      fileData: canonicalDataUrl,
-      fileName: safeFileName,
-      mimeType: parsed.mimeType,
-    },
-  });
-
-  if (result?.status !== 'success') {
-    console.warn('Studio 3D image upload rejected:', {
-      status: result?.status,
-      message: result?.message,
-      mimeType: parsed.mimeType,
-      fileName: safeFileName,
+      uploadScriptUrl,
+      concurrency: 1,
     });
-    throw new Error('ไม่สามารถอัปโหลดรูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+    driveFileId = uploaded?.driveFileId || '';
+  } catch (err) {
+    if (err?.code === 'LEGACY_APPS_SCRIPT' && normalized.blob.size <= MAX_LEGACY_IMAGE_BYTES) {
+      const canonicalDataUrl =
+        normalized.canonicalDataUrl || (await blobToDataUrl(normalized.blob));
+      driveFileId = await uploadSingleAssetLegacy({
+        canonicalDataUrl,
+        fileName: normalized.fileName,
+        mimeType: normalized.mimeType,
+        folderId: cleanFolderId,
+        uploadScriptUrl,
+      });
+    } else {
+      throw err;
+    }
   }
 
-  const driveFileId = extractDriveFileId(result.fileId || result.id || result.url);
   if (!driveFileId) {
     throw new Error('ระบบไม่ได้รับรหัสไฟล์รูปภาพที่ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
   }
 
-  const blob = dataUrlToBlob(dataUrl);
-  const sha256 = await computeSha256Hex(blob);
+  const sha256 = await computeSha256Hex(normalized.blob);
   const url = buildDriveDisplayUrl(driveFileId);
 
   await cacheMediaBlob({
     driveFileId,
-    blob,
-    mimeType: parsed.mimeType,
+    blob: normalized.blob,
+    mimeType: normalized.mimeType,
     sha256,
     kind: 'image',
-    fileName: safeFileName,
+    fileName: normalized.fileName,
   });
 
   return {
     driveFileId,
     url,
-    mimeType: parsed.mimeType,
+    mimeType: normalized.mimeType,
     sha256,
-    byteSize: blob.size,
+    byteSize: normalized.blob.size,
   };
+}
+
+/**
+ * Uploads multiple image assets in ONE batch via Direct Binary Resumable Upload
+ * (with silent legacy fallback), caches each blob locally, and returns `Map<key, result>`.
+ */
+export async function uploadImageAssetsBatchToDrive(
+  items = [],
+  { folderId, uploadScriptUrl, concurrency = 4 } = {}
+) {
+  const resultMap = new Map();
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return resultMap;
+
+  const cleanFolderId = extractDriveFolderId(folderId);
+  if (!cleanFolderId || !FOLDER_ID_RE.test(cleanFolderId)) {
+    throw new Error('กรุณาตั้งค่าโฟลเดอร์จัดเก็บรูปภาพก่อนอัปโหลด');
+  }
+
+  if (!validateAppsScriptUrl(uploadScriptUrl)) {
+    throw new Error('ยังไม่ได้ตั้งค่าลิงก์บริการอัปโหลดรูปภาพ หรือลิงก์ไม่ถูกต้อง');
+  }
+
+  const normalizedItems = list.map((item, idx) => {
+    const key = item?.key !== undefined ? item.key : idx;
+    const source = item?.blob || item?.dataUrl;
+    const norm = normalizeImageUploadInput(source, {
+      fileName: item?.fileName,
+      mimeType: item?.mimeType,
+    });
+    return { key, ...norm };
+  });
+
+  try {
+    const uploadedList = await uploadBlobsDirectToDrive({
+      files: normalizedItems.map((it) => ({
+        blob: it.blob,
+        fileName: it.fileName,
+        mimeType: it.mimeType,
+      })),
+      folderId: cleanFolderId,
+      uploadScriptUrl,
+      concurrency,
+    });
+
+    for (let i = 0; i < normalizedItems.length; i += 1) {
+      const it = normalizedItems[i];
+      const uploaded = uploadedList[i];
+      if (!uploaded?.driveFileId) {
+        throw new Error('ระบบไม่ได้รับรหัสไฟล์รูปภาพที่ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
+      }
+      const sha256 = await computeSha256Hex(it.blob);
+      const url = buildDriveDisplayUrl(uploaded.driveFileId);
+
+      await cacheMediaBlob({
+        driveFileId: uploaded.driveFileId,
+        blob: it.blob,
+        mimeType: it.mimeType,
+        sha256,
+        kind: 'image',
+        fileName: it.fileName,
+      });
+
+      resultMap.set(it.key, {
+        driveFileId: uploaded.driveFileId,
+        url,
+        mimeType: it.mimeType,
+        sha256,
+        byteSize: it.blob.size,
+      });
+    }
+
+    return resultMap;
+  } catch (err) {
+    if (err?.code === 'LEGACY_APPS_SCRIPT') {
+      for (const it of normalizedItems) {
+        if (it.blob.size > MAX_LEGACY_IMAGE_BYTES) {
+          throw new Error('ไฟล์รูปภาพมีขนาดใหญ่เกินกำหนด กรุณาลดขนาดไฟล์แล้วลองใหม่อีกครั้ง');
+        }
+        const canonicalDataUrl = it.canonicalDataUrl || (await blobToDataUrl(it.blob));
+        const driveFileId = await uploadSingleAssetLegacy({
+          canonicalDataUrl,
+          fileName: it.fileName,
+          mimeType: it.mimeType,
+          folderId: cleanFolderId,
+          uploadScriptUrl,
+        });
+        const sha256 = await computeSha256Hex(it.blob);
+        const url = buildDriveDisplayUrl(driveFileId);
+
+        await cacheMediaBlob({
+          driveFileId,
+          blob: it.blob,
+          mimeType: it.mimeType,
+          sha256,
+          kind: 'image',
+          fileName: it.fileName,
+        });
+
+        resultMap.set(it.key, {
+          driveFileId,
+          url,
+          mimeType: it.mimeType,
+          sha256,
+          byteSize: it.blob.size,
+        });
+      }
+      return resultMap;
+    }
+    throw err;
+  }
 }
 
 /**
@@ -750,7 +1288,8 @@ export async function fetchDriveAudioFile(fileId, { mediaScriptUrl, folderId } =
 
 /**
  * Uploads an audio File to the Drive music library:
- * tries `uploadAudio` on `mediaScriptUrl` first, then falls back to `uploadAsset` on `uploadScriptUrl`.
+ * prefers Direct Binary Resumable Upload via `uploadScriptUrl` (Zero Base64, up to 100 MB),
+ * falling back to legacy `uploadAudio` / `uploadAsset` (up to 20 MB) only when needed.
  */
 export async function uploadAudioToDriveLibrary(
   file,
@@ -767,55 +1306,87 @@ export async function uploadAudioToDriveLibrary(
   if (byteSize <= 0) {
     throw new Error('ไม่พบข้อมูลในไฟล์เพลงที่เลือก');
   }
-  if (byteSize > 20 * 1024 * 1024) {
-    throw new Error('ไฟล์เพลงมีขนาดใหญ่เกิน 20 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
+  if (byteSize > MAX_AUDIO_DIRECT_BYTES) {
+    throw new Error('ไฟล์เพลงมีขนาดใหญ่เกิน 100 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
   }
 
-  const cleanFolderId = String(folderId || '').trim();
-  const dataUrl = await blobToDataUrl(file);
+  const cleanFolderId = extractDriveFolderId(folderId);
   let uploadedFileId = '';
+  let shouldFallbackLegacy = false;
 
-  if (validateAppsScriptUrl(mediaScriptUrl)) {
+  if (
+    validateAppsScriptUrl(uploadScriptUrl) &&
+    cleanFolderId &&
+    FOLDER_ID_RE.test(cleanFolderId)
+  ) {
     try {
-      const res = await postAppsScriptJson(mediaScriptUrl.trim(), {
-        action: 'uploadAudio',
+      const [uploaded] = await uploadBlobsDirectToDrive({
+        files: [{ blob: file, fileName, mimeType }],
+        folderId: cleanFolderId,
+        uploadScriptUrl,
+        concurrency: 1,
+      });
+      uploadedFileId = uploaded?.driveFileId || '';
+    } catch (err) {
+      if (err?.code === 'LEGACY_APPS_SCRIPT') {
+        shouldFallbackLegacy = true;
+      } else {
+        throw err;
+      }
+    }
+  } else {
+    shouldFallbackLegacy = true;
+  }
+
+  if (!uploadedFileId && shouldFallbackLegacy) {
+    if (byteSize > MAX_AUDIO_LEGACY_BYTES) {
+      throw new Error('ไฟล์เพลงมีขนาดใหญ่เกิน 20 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
+    }
+
+    const dataUrl = await blobToDataUrl(file);
+
+    if (validateAppsScriptUrl(mediaScriptUrl)) {
+      try {
+        const res = await postAppsScriptJson(mediaScriptUrl.trim(), {
+          action: 'uploadAudio',
+          data: {
+            folderId: cleanFolderId,
+            fileData: dataUrl,
+            fileName,
+            mimeType,
+          },
+          folderId: cleanFolderId,
+          fileData: dataUrl,
+          fileName,
+          mimeType,
+        });
+
+        if (res?.status === 'success') {
+          uploadedFileId = extractDriveFileId(res.fileId || res.id || res.url);
+        }
+      } catch {
+        uploadedFileId = '';
+      }
+    }
+
+    if (!uploadedFileId && validateAppsScriptUrl(uploadScriptUrl)) {
+      if (!cleanFolderId || !FOLDER_ID_RE.test(cleanFolderId)) {
+        throw new Error('กรุณาตั้งค่าโฟลเดอร์จัดเก็บไฟล์เพลงก่อนอัปโหลด');
+      }
+
+      const res = await postAppsScriptJson(uploadScriptUrl.trim(), {
+        action: 'uploadAsset',
         data: {
           folderId: cleanFolderId,
           fileData: dataUrl,
           fileName,
           mimeType,
         },
-        folderId: cleanFolderId,
-        fileData: dataUrl,
-        fileName,
-        mimeType,
       });
 
       if (res?.status === 'success') {
         uploadedFileId = extractDriveFileId(res.fileId || res.id || res.url);
       }
-    } catch {
-      uploadedFileId = '';
-    }
-  }
-
-  if (!uploadedFileId && validateAppsScriptUrl(uploadScriptUrl)) {
-    if (!cleanFolderId || !FOLDER_ID_RE.test(cleanFolderId)) {
-      throw new Error('กรุณาตั้งค่าโฟลเดอร์จัดเก็บไฟล์เพลงก่อนอัปโหลด');
-    }
-
-    const res = await postAppsScriptJson(uploadScriptUrl.trim(), {
-      action: 'uploadAsset',
-      data: {
-        folderId: cleanFolderId,
-        fileData: dataUrl,
-        fileName,
-        mimeType,
-      },
-    });
-
-    if (res?.status === 'success') {
-      uploadedFileId = extractDriveFileId(res.fileId || res.id || res.url);
     }
   }
 

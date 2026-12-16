@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import {
   extractDriveFileId,
   extractDriveFolderId,
+  uploadAudioToDriveLibrary,
+  uploadImageAssetsBatchToDrive,
   uploadImageDataUrlToDrive,
   validateAppsScriptUrl,
 } from '../src/services/mediaCacheService.js';
@@ -608,27 +610,249 @@ describe('mediaCacheService — extractDriveFolderId & uploadImageDataUrlToDrive
     assert.equal(extractDriveFolderId(null), '');
   });
 
-  it('sends canonical full Data URL (preserving data:<mime>;base64,) and normalized raw folderId to uploadAsset for PNG and WebP', async () => {
+  it('uploads PNG and transparent WebP via Direct Binary Resumable Upload (createUploadSessions -> raw Blob PUT -> finalizeUploads, ZERO Base64)', async () => {
     const originalFetch = globalThis.fetch;
     const rawFolderId = '1FolderIdAbCdEfGhIjKlMn';
+    const uploadScriptUrl = 'https://script.google.com/macros/s/AKfycbx91234567890abcdef/exec';
     const capturedCalls = [];
+    let sessionSeq = 0;
 
-    globalThis.fetch = async (url, options) => {
-      capturedCalls.push({
-        url,
-        payload: JSON.parse(options.body),
-      });
-      return {
-        ok: true,
-        json: async () => ({
-          status: 'success',
-          fileId: SAMPLE_DRIVE_ID,
-        }),
-      };
+    globalThis.fetch = async (url, options = {}) => {
+      const method = String(options.method || 'GET').toUpperCase();
+      if (method === 'PUT') {
+        const idx = Number(new URL(url).searchParams.get('seq') || '0');
+        const assignedId = idx === 1 ? SAMPLE_DRIVE_ID : SAMPLE_DRIVE_ID_2;
+        capturedCalls.push({
+          kind: 'PUT',
+          url,
+          headers: options.headers || {},
+          body: options.body,
+        });
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ id: assignedId }),
+          headers: new Headers(),
+        };
+      }
+
+      const payload = JSON.parse(options.body);
+      capturedCalls.push({ kind: 'POST', url, payload });
+
+      if (payload.action === 'createUploadSessions') {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            sessions: payload.files.map((f) => {
+              sessionSeq += 1;
+              return {
+                clientId: f.clientId,
+                success: true,
+                sessionUri: `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&seq=${sessionSeq}`,
+                fileName: f.fileName,
+              };
+            }),
+          }),
+        };
+      }
+
+      if (payload.action === 'finalizeUploads') {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            files: payload.fileIds.map((fid) => ({
+              fileId: fid,
+              success: true,
+              imageUrl: `https://lh3.googleusercontent.com/d/${fid}`,
+              previewUrl: `https://drive.google.com/file/d/${fid}/preview`,
+              viewUrl: `https://drive.google.com/file/d/${fid}/view`,
+              thumbnailUrl: `https://drive.google.com/thumbnail?id=${fid}&sz=w800`,
+            })),
+          }),
+        };
+      }
+
+      throw new Error(`Unexpected action: ${payload.action}`);
     };
 
     try {
-      const uploadScriptUrl = 'https://script.google.com/macros/s/AKfycbx91234567890abcdef/exec';
+      const uploadedPng = await uploadImageDataUrlToDrive(SAMPLE_DATA_URL, {
+        fileName: 'thumb_front.png',
+        folderId: `https://drive.google.com/drive/folders/${rawFolderId}?usp=sharing`,
+        uploadScriptUrl,
+      });
+
+      const webpDataUrl = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+      const uploadedWebp = await uploadImageDataUrlToDrive(webpDataUrl, {
+        fileName: 'ชิ้นหลัก-400x240cm.webp',
+        folderId: rawFolderId,
+        uploadScriptUrl,
+      });
+
+      // 2 files × (createUploadSessions + PUT + finalizeUploads) = 6 calls
+      assert.equal(capturedCalls.length, 6);
+
+      // 1) PNG upload
+      assert.equal(capturedCalls[0].kind, 'POST');
+      assert.equal(capturedCalls[0].url, uploadScriptUrl);
+      assert.equal(capturedCalls[0].payload.action, 'createUploadSessions');
+      assert.equal(capturedCalls[0].payload.files[0].folderId, rawFolderId);
+      assert.equal(capturedCalls[0].payload.files[0].fileName, 'thumb_front.png');
+      assert.equal(capturedCalls[0].payload.files[0].mimeType, 'image/png');
+      assert.ok(capturedCalls[0].payload.files[0].fileSize > 0);
+      assert.equal('fileData' in capturedCalls[0].payload.files[0], false);
+
+      assert.equal(capturedCalls[1].kind, 'PUT');
+      assert.ok(capturedCalls[1].body instanceof Blob, 'PUT body must be a raw binary Blob');
+      assert.equal(capturedCalls[1].headers['Content-Type'], 'image/png');
+
+      assert.equal(capturedCalls[2].kind, 'POST');
+      assert.equal(capturedCalls[2].payload.action, 'finalizeUploads');
+      assert.deepEqual(capturedCalls[2].payload.fileIds, [SAMPLE_DRIVE_ID]);
+      assert.equal(uploadedPng.driveFileId, SAMPLE_DRIVE_ID);
+      assert.equal(uploadedPng.mimeType, 'image/png');
+      assert.equal(uploadedPng.url, `https://lh3.googleusercontent.com/d/${SAMPLE_DRIVE_ID}`);
+
+      // 2) Transparent WebP upload with Thai filename
+      assert.equal(capturedCalls[3].payload.action, 'createUploadSessions');
+      assert.equal(capturedCalls[3].payload.files[0].folderId, rawFolderId);
+      assert.equal(capturedCalls[3].payload.files[0].fileName, 'ชิ้นหลัก-400x240cm.webp');
+      assert.equal(capturedCalls[3].payload.files[0].mimeType, 'image/webp');
+
+      assert.equal(capturedCalls[4].kind, 'PUT');
+      assert.ok(capturedCalls[4].body instanceof Blob, 'WebP PUT body must be a raw binary Blob');
+      assert.equal(capturedCalls[4].headers['Content-Type'], 'image/webp');
+
+      assert.equal(capturedCalls[5].payload.action, 'finalizeUploads');
+      assert.deepEqual(capturedCalls[5].payload.fileIds, [SAMPLE_DRIVE_ID_2]);
+      assert.equal(uploadedWebp.driveFileId, SAMPLE_DRIVE_ID_2);
+      assert.equal(uploadedWebp.mimeType, 'image/webp');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('batches multiple images via uploadImageAssetsBatchToDrive in 1 createUploadSessions + N raw Blob PUTs + 1 finalizeUploads', async () => {
+    const originalFetch = globalThis.fetch;
+    const rawFolderId = '1FolderIdAbCdEfGhIjKlMn';
+    const uploadScriptUrl = 'https://script.google.com/macros/s/AKfycbx91234567890abcdef/exec';
+    const webpDataUrl = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    const idsByIdx = [SAMPLE_DRIVE_ID, SAMPLE_DRIVE_ID_2];
+    const stats = { createCalls: 0, putCalls: 0, finalizeCalls: 0 };
+    let createdFilesCount = 0;
+    let finalizedIds = [];
+
+    globalThis.fetch = async (url, options = {}) => {
+      const method = String(options.method || 'GET').toUpperCase();
+      if (method === 'PUT') {
+        stats.putCalls += 1;
+        assert.ok(options.body instanceof Blob, 'Batch PUT must send raw Blob');
+        const idx = Number(new URL(url).searchParams.get('idx') || '0');
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ id: idsByIdx[idx] }),
+          headers: new Headers(),
+        };
+      }
+
+      const payload = JSON.parse(options.body);
+      if (payload.action === 'createUploadSessions') {
+        stats.createCalls += 1;
+        createdFilesCount = payload.files.length;
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            sessions: payload.files.map((f, idx) => ({
+              clientId: f.clientId,
+              success: true,
+              sessionUri: `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&idx=${idx}`,
+              fileName: f.fileName,
+            })),
+          }),
+        };
+      }
+
+      if (payload.action === 'finalizeUploads') {
+        stats.finalizeCalls += 1;
+        finalizedIds = payload.fileIds;
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            files: payload.fileIds.map((fid) => ({
+              fileId: fid,
+              success: true,
+              imageUrl: `https://lh3.googleusercontent.com/d/${fid}`,
+            })),
+          }),
+        };
+      }
+
+      throw new Error(`Unexpected action: ${payload.action}`);
+    };
+
+    try {
+      const resultMap = await uploadImageAssetsBatchToDrive(
+        [
+          { key: 'front', dataUrl: SAMPLE_DATA_URL, fileName: 'studio3d_0001_obj1_asset_a1.png' },
+          { key: 'back', dataUrl: webpDataUrl, fileName: 'studio3d_0001_obj1_backAsset_b2.webp' },
+        ],
+        {
+          folderId: `https://drive.google.com/drive/folders/${rawFolderId}?usp=sharing`,
+          uploadScriptUrl,
+        }
+      );
+
+      assert.deepEqual(stats, { createCalls: 1, putCalls: 2, finalizeCalls: 1 });
+      assert.equal(createdFilesCount, 2);
+      assert.deepEqual(finalizedIds, [SAMPLE_DRIVE_ID, SAMPLE_DRIVE_ID_2]);
+      assert.equal(resultMap.get('front')?.driveFileId, SAMPLE_DRIVE_ID);
+      assert.equal(resultMap.get('front')?.mimeType, 'image/png');
+      assert.equal(resultMap.get('back')?.driveFileId, SAMPLE_DRIVE_ID_2);
+      assert.equal(resultMap.get('back')?.mimeType, 'image/webp');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('gracefully falls back to legacy uploadAsset with canonical Data URL when Apps Script returns Unknown action: createUploadSessions', async () => {
+    const originalFetch = globalThis.fetch;
+    const rawFolderId = '1FolderIdAbCdEfGhIjKlMn';
+    const uploadScriptUrl = 'https://script.google.com/macros/s/AKfycbx91234567890abcdef/exec';
+    const capturedCalls = [];
+
+    globalThis.fetch = async (url, options) => {
+      const payload = JSON.parse(options.body);
+      capturedCalls.push({ url, payload });
+
+      if (payload.action === 'createUploadSessions') {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'error',
+            message: 'Unknown action: createUploadSessions',
+          }),
+        };
+      }
+
+      if (payload.action === 'uploadAsset') {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            fileId: SAMPLE_DRIVE_ID,
+          }),
+        };
+      }
+
+      throw new Error(`Unexpected action: ${payload.action}`);
+    };
+
+    try {
       const uploadedPng = await uploadImageDataUrlToDrive(SAMPLE_DATA_URL, {
         fileName: 'thumb_front.png',
         folderId: `https://drive.google.com/drive/folders/${rawFolderId}?usp=sharing`,
@@ -642,24 +866,117 @@ describe('mediaCacheService — extractDriveFolderId & uploadImageDataUrlToDrive
         uploadScriptUrl,
       });
 
-      assert.equal(capturedCalls.length, 2);
-
-      // 1) PNG upload
-      assert.equal(capturedCalls[0].url, uploadScriptUrl);
-      assert.equal(capturedCalls[0].payload.action, 'uploadAsset');
-      assert.equal(capturedCalls[0].payload.data.folderId, rawFolderId);
-      assert.equal(capturedCalls[0].payload.data.fileName, 'thumb_front.png');
-      assert.equal(capturedCalls[0].payload.data.mimeType, 'image/png');
-      assert.equal(capturedCalls[0].payload.data.fileData, SAMPLE_DATA_URL);
-      assert.equal(uploadedPng.driveFileId, SAMPLE_DRIVE_ID);
-
-      // 2) Transparent WebP upload with Thai filename
+      assert.equal(capturedCalls.length, 4);
+      assert.equal(capturedCalls[0].payload.action, 'createUploadSessions');
       assert.equal(capturedCalls[1].payload.action, 'uploadAsset');
       assert.equal(capturedCalls[1].payload.data.folderId, rawFolderId);
-      assert.equal(capturedCalls[1].payload.data.fileName, 'ชิ้นหลัก-400x240cm.png');
-      assert.equal(capturedCalls[1].payload.data.mimeType, 'image/webp');
-      assert.equal(capturedCalls[1].payload.data.fileData, webpDataUrl);
+      assert.equal(capturedCalls[1].payload.data.fileName, 'thumb_front.png');
+      assert.equal(capturedCalls[1].payload.data.mimeType, 'image/png');
+      assert.equal(capturedCalls[1].payload.data.fileData, SAMPLE_DATA_URL);
+      assert.equal(uploadedPng.driveFileId, SAMPLE_DRIVE_ID);
+
+      assert.equal(capturedCalls[2].payload.action, 'createUploadSessions');
+      assert.equal(capturedCalls[3].payload.action, 'uploadAsset');
+      assert.equal(capturedCalls[3].payload.data.folderId, rawFolderId);
+      assert.equal(capturedCalls[3].payload.data.fileName, 'ชิ้นหลัก-400x240cm.png');
+      assert.equal(capturedCalls[3].payload.data.mimeType, 'image/webp');
+      assert.equal(capturedCalls[3].payload.data.fileData, webpDataUrl);
       assert.equal(uploadedWebp.driveFileId, SAMPLE_DRIVE_ID);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('uploads audio directly via uploadAudioToDriveLibrary using raw binary PUT without Base64', async () => {
+    const originalFetch = globalThis.fetch;
+    const rawFolderId = '1MusicFolderAbCdEfGhIjKl';
+    const uploadScriptUrl = 'https://script.google.com/macros/s/AKfycbx91234567890abcdef/exec';
+    const mediaScriptUrl = 'https://script.google.com/macros/s/AKfycbyMediaScript123456/exec';
+    const capturedCalls = [];
+
+    globalThis.fetch = async (url, options = {}) => {
+      const method = String(options.method || 'GET').toUpperCase();
+      if (method === 'PUT') {
+        capturedCalls.push({
+          kind: 'PUT',
+          url,
+          headers: options.headers || {},
+          body: options.body,
+        });
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ id: SAMPLE_DRIVE_ID_3 }),
+          headers: new Headers(),
+        };
+      }
+
+      const payload = JSON.parse(options.body);
+      capturedCalls.push({ kind: 'POST', url, payload });
+
+      if (payload.action === 'createUploadSessions') {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            sessions: [
+              {
+                clientId: payload.files[0].clientId,
+                success: true,
+                sessionUri: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&audio=1',
+                fileName: payload.files[0].fileName,
+              },
+            ],
+          }),
+        };
+      }
+
+      if (payload.action === 'finalizeUploads') {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            files: [{ fileId: SAMPLE_DRIVE_ID_3, success: true }],
+          }),
+        };
+      }
+
+      throw new Error(`Unexpected action: ${payload.action}`);
+    };
+
+    try {
+      const audioBlob = new Blob([new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00])], {
+        type: 'audio/mpeg',
+      });
+      Object.defineProperty(audioBlob, 'name', { value: 'เพลงประกอบงาน.mp3', configurable: true });
+
+      const uploaded = await uploadAudioToDriveLibrary(audioBlob, {
+        mediaScriptUrl,
+        uploadScriptUrl,
+        folderId: `https://drive.google.com/drive/folders/${rawFolderId}`,
+      });
+
+      assert.equal(capturedCalls.length, 3);
+      assert.equal(capturedCalls[0].url, uploadScriptUrl);
+      assert.equal(capturedCalls[0].payload.action, 'createUploadSessions');
+      assert.equal(capturedCalls[0].payload.files[0].folderId, rawFolderId);
+      assert.equal(capturedCalls[0].payload.files[0].fileName, 'เพลงประกอบงาน.mp3');
+      assert.equal(capturedCalls[0].payload.files[0].mimeType, 'audio/mpeg');
+      assert.equal(capturedCalls[0].payload.files[0].fileSize, 8);
+
+      assert.equal(capturedCalls[1].kind, 'PUT');
+      assert.ok(capturedCalls[1].body instanceof Blob, 'Audio PUT body must be raw binary Blob');
+      assert.equal(capturedCalls[1].headers['Content-Type'], 'audio/mpeg');
+
+      assert.equal(capturedCalls[2].payload.action, 'finalizeUploads');
+      assert.deepEqual(capturedCalls[2].payload.fileIds, [SAMPLE_DRIVE_ID_3]);
+
+      assert.deepEqual(uploaded, {
+        fileId: SAMPLE_DRIVE_ID_3,
+        fileName: 'เพลงประกอบงาน.mp3',
+        mimeType: 'audio/mpeg',
+        byteSize: 8,
+      });
     } finally {
       globalThis.fetch = originalFetch;
     }

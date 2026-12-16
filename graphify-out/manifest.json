@@ -1,14 +1,14 @@
 {
   "eslint.config.js": {
-    "mtime": 1770496984.5530434,
-    "seen": 1792457266.876335,
-    "ast_hash": "49c8473bcfcec3aef596a5fb04a6df06",
+    "mtime": 1797438886.512638,
+    "seen": 1797439056.0167012,
+    "ast_hash": "db47062951ead935f9e45bab6acdb223",
     "semantic_hash": ""
   },
   "package.json": {
-    "mtime": 1794787726.1726887,
-    "seen": 1794795220.5645318,
-    "ast_hash": "219b30fed739e2d8d807d85d1d1c093f",
+    "mtime": 1796493198.7841046,
+    "seen": 1797439056.016704,
+    "ast_hash": "5fe47528829d1586f0c09b8b61b4ff9f",
     "semantic_hash": ""
   },
   "postcss.config.js": {
@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "src/App.jsx": {
-    "mtime": 1796358966.280976,
-    "seen": 1796380035.7922814,
-    "ast_hash": "bbef64b4d157e3d25c0d34654aacff18",
+    "mtime": 1797448839.8597894,
+    "seen": 1797449153.305227,
+    "ast_hash": "a060204288abb20bf830d9f76ec88f83",
     "semantic_hash": ""
   },
   "src/components/auth/LoginScreen.jsx": {
@@ -36,9 +36,9 @@
     "semantic_hash": ""
   },
   "src/components/common/ImageViewer.jsx": {
-    "mtime": 1796356008.1565588,
-    "seen": 1796357188.7086935,
-    "ast_hash": "7c4f376d4c7459510e8b62f8ebdf3739",
+    "mtime": 1797385698.6228256,
+    "seen": 1797439056.0167854,
+    "ast_hash": "342b9ae92f3fb2e724f3ba3a2b697923",
     "semantic_hash": ""
   },
   "src/components/common/LoadingOverlay.jsx": {
@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "src/components/modals/SharePreviewModal.jsx": {
-    "mtime": 1796356237.5473566,
-    "seen": 1796357188.7087574,
-    "ast_hash": "d05b4522ef5d275f9cacb63e8f0f2011",
+    "mtime": 1796389303.7287772,
+    "seen": 1797439056.0168695,
+    "ast_hash": "d9c04e4c6ace6e1ca4ff87f858fc0155",
     "semantic_hash": ""
   },
   "src/constants/appConstants.js": {
@@ -126,15 +126,15 @@
     "semantic_hash": ""
   },
   "vercel.json": {
-    "mtime": 1792334638.0906022,
-    "seen": 1792457266.8764193,
-    "ast_hash": "61bd31a2b0ac08f10f13c932b32d6ca1",
+    "mtime": 1797438481.7061539,
+    "seen": 1797439056.0172436,
+    "ast_hash": "afd92b5fbdf36b70eb74419f25cfb582",
     "semantic_hash": ""
   },
   "vite.config.js": {
-    "mtime": 1796355764.8115516,
-    "seen": 1796357188.708903,
-    "ast_hash": "6ad342cc69d78d07ffede194d614e0b2",
+    "mtime": 1796629115.8441083,
+    "seen": 1797439056.0172455,
+    "ast_hash": "c70d901b27561f55839998bc8f677c1c",
     "semantic_hash": ""
   },
   "GEMINI.md": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1796355760.3927658,
-    "seen": 1796357188.7089667,
-    "ast_hash": "c64f564a5535ff1804f8fa006459f386",
+    "mtime": 1796485892.463826,
+    "seen": 1797439056.017319,
+    "ast_hash": "7ab41d3f5e2ba39040346f8cc4683a6e",
     "semantic_hash": ""
   },
   "public/404.html": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   ".agents/memory/SESSION_LOG.md": {
-    "mtime": 1796379989.8835921,
-    "seen": 1796380035.7925472,
-    "ast_hash": "7e8945e30e1777c51b595f247cddfd5d",
+    "mtime": 1797449128.4021046,
+    "seen": 1797449153.3057094,
+    "ast_hash": "9ab588307fc54743486913cdc770b136",
     "semantic_hash": ""
   },
   "scripts/audit_database_and_api.cjs": {
@@ -246,39 +246,39 @@
     "semantic_hash": ""
   },
   "src/Artists.jsx": {
-    "mtime": 1796356668.2605212,
-    "seen": 1796357188.708655,
-    "ast_hash": "5ed9fef576957ede523640a982c719c6",
+    "mtime": 1797445026.3956127,
+    "seen": 1797449153.3052294,
+    "ast_hash": "ade35746de2d0f5a39efc33a52ce02e3",
     "semantic_hash": ""
   },
   "src/Calendar.jsx": {
-    "mtime": 1796355830.7624254,
-    "seen": 1796357188.7086565,
-    "ast_hash": "35dd9472c9ccf354f0330037864efe98",
+    "mtime": 1797385312.609855,
+    "seen": 1797439056.0167327,
+    "ast_hash": "512a10b1a3a0a5819a926498929b510f",
     "semantic_hash": ""
   },
   "src/Customers.jsx": {
-    "mtime": 1796356679.2797456,
-    "seen": 1796357188.7086601,
-    "ast_hash": "126332fd8a8890e9a9c6df17a0675542",
+    "mtime": 1796389306.14307,
+    "seen": 1797439056.0167372,
+    "ast_hash": "2be6f42421fbf972f2abc6364c93f549",
     "semantic_hash": ""
   },
   "src/Finance.jsx": {
-    "mtime": 1796356072.5143425,
-    "seen": 1796357188.708662,
-    "ast_hash": "ff352f1eccccf1ea3eb74d0ec77b9962",
+    "mtime": 1797438131.559073,
+    "seen": 1797439056.0167396,
+    "ast_hash": "181169517b14192c08d48796269c737c",
     "semantic_hash": ""
   },
   "src/Inventory.jsx": {
-    "mtime": 1796355795.866588,
-    "seen": 1796357188.708666,
-    "ast_hash": "ac5b769a55896df85e0f7be2537c2aac",
+    "mtime": 1797445027.5658004,
+    "seen": 1797449153.3052418,
+    "ast_hash": "9dbedae85e1c81fd12e43b31aae8b459",
     "semantic_hash": ""
   },
   "src/Locations.jsx": {
-    "mtime": 1796356655.5483384,
-    "seen": 1796357188.708668,
-    "ast_hash": "3c711971d35083a799930c87a2075575",
+    "mtime": 1796389353.9724982,
+    "seen": 1797439056.0167463,
+    "ast_hash": "534ad9e19692f2a88a52977c3ce9c0a5",
     "semantic_hash": ""
   },
   "src/Plans.jsx": {
@@ -288,21 +288,21 @@
     "semantic_hash": ""
   },
   "src/Quotations.jsx": {
-    "mtime": 1796355889.1756115,
-    "seen": 1796357188.708671,
-    "ast_hash": "82a53b99e9507cfdc0e683ae49d18c63",
+    "mtime": 1796389415.4843934,
+    "seen": 1797439056.01675,
+    "ast_hash": "6f52c4d97f1c30cd5e27d06a7224d808",
     "semantic_hash": ""
   },
   "src/Settings.jsx": {
-    "mtime": 1796356463.0886133,
-    "seen": 1796357188.7086728,
-    "ast_hash": "eb1fde899532973dc775c898e0dbc353",
+    "mtime": 1797447479.8127966,
+    "seen": 1797449153.305249,
+    "ast_hash": "79c95924a3e6a2144217391da3b72940",
     "semantic_hash": ""
   },
   "src/Staff.jsx": {
-    "mtime": 1796356446.1830275,
-    "seen": 1796357188.7086742,
-    "ast_hash": "64d103dab019c987c73cf4b7e6ef30ad",
+    "mtime": 1797445026.6405318,
+    "seen": 1797449153.305251,
+    "ast_hash": "86987aed6aa31bc88100685d033a6d4c",
     "semantic_hash": ""
   },
   "src/components/common/BatchDeliveryBanner.jsx": {
@@ -312,39 +312,39 @@
     "semantic_hash": ""
   },
   "src/components/common/ConfirmDialog.jsx": {
-    "mtime": 1796356006.6054015,
-    "seen": 1796357188.708684,
-    "ast_hash": "40b2d6cc71854300178ce7eb16e23642",
+    "mtime": 1797447298.2820926,
+    "seen": 1797449153.3052688,
+    "ast_hash": "d86f822fce3206512ab7669fe42cb9fb",
     "semantic_hash": ""
   },
   "src/components/modals/BannedUserModal.jsx": {
-    "mtime": 1796356236.724698,
-    "seen": 1796357188.7087526,
-    "ast_hash": "89320120b67a081606dbff639909daa4",
+    "mtime": 1796389248.3485727,
+    "seen": 1797439056.0168622,
+    "ast_hash": "43b268fb60a08d651ed2a1170a630d8b",
     "semantic_hash": ""
   },
   "src/components/modals/SuspendStaffModal.jsx": {
-    "mtime": 1796356108.257413,
-    "seen": 1796357188.708759,
-    "ast_hash": "c4525d444fe030aaae834715e95960f4",
+    "mtime": 1796703266.1356432,
+    "seen": 1797439056.0168731,
+    "ast_hash": "93bd644539c0fb614fb35ae67f644417",
     "semantic_hash": ""
   },
   "src/components/modals/UserProfileModal.jsx": {
-    "mtime": 1796356238.5011873,
-    "seen": 1796357188.7087605,
-    "ast_hash": "49e245ee6f52e51c68fb1cb588085596",
+    "mtime": 1796389247.7504866,
+    "seen": 1797439056.0168748,
+    "ast_hash": "9fdb7adc6883dad2b69f7efd7dce5455",
     "semantic_hash": ""
   },
   "src/components/modals/VenueDetailModal.jsx": {
-    "mtime": 1796355988.225757,
-    "seen": 1796357188.7087622,
-    "ast_hash": "56d947d8a8b7f48248170014de64deaf",
+    "mtime": 1796389247.9265904,
+    "seen": 1797439056.0168767,
+    "ast_hash": "d4ff8110690922a8968f624d2c8275aa",
     "semantic_hash": ""
   },
   "src/components/modals/VenueDirectoryModal.jsx": {
-    "mtime": 1796355989.5280747,
-    "seen": 1796357188.7087636,
-    "ast_hash": "277dc75b2f15ad2dd3217dfe73010ace",
+    "mtime": 1796389248.137553,
+    "seen": 1797439056.0168786,
+    "ast_hash": "9388ed1e36513866c586c8741f02a02c",
     "semantic_hash": ""
   },
   "src/hooks/useStickyFilter.js": {
@@ -366,9 +366,9 @@
     "semantic_hash": ""
   },
   "src/schemas/index.js": {
-    "mtime": 1796119523.866408,
-    "seen": 1796357188.7087846,
-    "ast_hash": "7c3ee490c60af95612922ab596240d5d",
+    "mtime": 1797447046.2234635,
+    "seen": 1797449153.3054261,
+    "ast_hash": "9e277b7954f7d0c83c9b2b02cbece14d",
     "semantic_hash": ""
   },
   "src/schemas/inventorySchema.js": {
@@ -402,9 +402,9 @@
     "semantic_hash": ""
   },
   "src/services/db.js": {
-    "mtime": 1796118709.5351324,
-    "seen": 1796357188.7088015,
-    "ast_hash": "8c99f0cc090a87c76352e49ed8c74ac6",
+    "mtime": 1797447140.2634149,
+    "seen": 1797449153.305446,
+    "ast_hash": "896e7116e8c3427f46ed82b5383ec7fd",
     "semantic_hash": ""
   },
   "src/services/supabaseClient.js": {
@@ -414,15 +414,15 @@
     "semantic_hash": ""
   },
   "src/services/syncService.js": {
-    "mtime": 1796141548.4979422,
-    "seen": 1796357188.7088103,
-    "ast_hash": "863f982ae58a3dc9aa0a7d95c893094d",
+    "mtime": 1797437244.4760704,
+    "seen": 1797439056.0169609,
+    "ast_hash": "fa259e5a1f1f9fd94e8df3b7a836c557",
     "semantic_hash": ""
   },
   "src/utils/themeManager.js": {
-    "mtime": 1796355783.2144494,
-    "seen": 1796357188.7088294,
-    "ast_hash": "01d3fbd7ab4ef4a0a93cc2004025c1a4",
+    "mtime": 1796393536.0379722,
+    "seen": 1797439056.0170205,
+    "ast_hash": "5e538a42c84e2c40e8143280a16639c5",
     "semantic_hash": ""
   },
   ".agents/skills/web-automation-testing/SKILL.md": {
@@ -486,45 +486,45 @@
     "semantic_hash": ""
   },
   "src/components/inventory/AddAssetUnitModal.jsx": {
-    "mtime": 1796119832.9799492,
-    "seen": 1796357188.7087188,
-    "ast_hash": "068bc4ad0484154fd327f95d232fe071",
+    "mtime": 1796389249.111157,
+    "seen": 1797439056.0168216,
+    "ast_hash": "2b49ac9d3a05c45bc95c64b8b1f87772",
     "semantic_hash": ""
   },
   "src/components/inventory/AddRecipientModal.jsx": {
-    "mtime": 1796119834.2415388,
-    "seen": 1796357188.7087204,
-    "ast_hash": "0587dee6c2f0d602c4d315d72eec8402",
+    "mtime": 1796389249.7039964,
+    "seen": 1797439056.016823,
+    "ast_hash": "a6e438c495c641cd4e6591e278981f48",
     "semantic_hash": ""
   },
   "src/components/inventory/CashVaultView.jsx": {
-    "mtime": 1796355733.313249,
-    "seen": 1796357188.7087224,
-    "ast_hash": "ab3de8850f8c21769d7966fb5264df70",
+    "mtime": 1796389417.1711018,
+    "seen": 1797439056.0168254,
+    "ast_hash": "3c6b3514b68097cfea66b6605b9d65f1",
     "semantic_hash": ""
   },
   "src/components/inventory/CategoryManageModal.jsx": {
-    "mtime": 1796119832.2499063,
-    "seen": 1796357188.708724,
-    "ast_hash": "065e182a45910a8e2f41d25d4789c13c",
+    "mtime": 1796389268.6978552,
+    "seen": 1797439056.016827,
+    "ast_hash": "59213a9a61a2cd841b5f1217d5e8a861",
     "semantic_hash": ""
   },
   "src/components/inventory/CustodyFlowView.jsx": {
-    "mtime": 1795448453.914738,
-    "seen": 1796103382.5766542,
-    "ast_hash": "64740fd320c513f7bc16ca73dbf38e91",
+    "mtime": 1796389315.5715618,
+    "seen": 1797439056.0168295,
+    "ast_hash": "721423e80af8737f25491ecc28b2999f",
     "semantic_hash": ""
   },
   "src/components/inventory/GameActionModal.jsx": {
-    "mtime": 1794780841.9320009,
-    "seen": 1794783410.5529215,
-    "ast_hash": "b623f1f1f827228f1257b127db642bb0",
+    "mtime": 1796389418.0161295,
+    "seen": 1797439056.016831,
+    "ast_hash": "443435a709f410592473f0e837740445",
     "semantic_hash": ""
   },
   "src/components/inventory/GameBackpackGrid.jsx": {
-    "mtime": 1796355877.432699,
-    "seen": 1796357188.708729,
-    "ast_hash": "ff9a949ce912539b0d14dfdcf6394be1",
+    "mtime": 1796389478.058761,
+    "seen": 1797439056.016833,
+    "ast_hash": "5d64742fe41df923aeb73363d1bc27dc",
     "semantic_hash": ""
   },
   "src/components/inventory/HistoryAuditView.jsx": {
@@ -552,15 +552,15 @@
     "semantic_hash": ""
   },
   "src/components/inventory/IssueCartDrawer.jsx": {
-    "mtime": 1796355836.9184442,
-    "seen": 1796357188.7087376,
-    "ast_hash": "b25dcceff687ae2bf1590e362e87a365",
+    "mtime": 1796389478.545667,
+    "seen": 1797439056.016844,
+    "ast_hash": "d00601ce3b73f529276e45dd0aa5ae1c",
     "semantic_hash": ""
   },
   "src/components/inventory/ItemFormModal.jsx": {
-    "mtime": 1796355834.619858,
-    "seen": 1796357188.708739,
-    "ast_hash": "04c76221dc7156a1ff0ec9956dd0039a",
+    "mtime": 1796389269.4424436,
+    "seen": 1797439056.0168462,
+    "ast_hash": "111ad38d980ec309d6bbef2e803e2be6",
     "semantic_hash": ""
   },
   "src/components/inventory/MigrationNoticeBanner.jsx": {
@@ -570,15 +570,15 @@
     "semantic_hash": ""
   },
   "src/components/inventory/PersonPicker.jsx": {
-    "mtime": 1796357027.382092,
-    "seen": 1796357188.7087424,
-    "ast_hash": "585cdf4c03befbbe7366c2f1f2401094",
+    "mtime": 1796389417.449403,
+    "seen": 1797439056.01685,
+    "ast_hash": "11d9fe584402f76c4fd8a48ba5f6e82b",
     "semantic_hash": ""
   },
   "src/components/inventory/ProductionHubView.jsx": {
-    "mtime": 1796355945.4484549,
-    "seen": 1796357188.7087436,
-    "ast_hash": "e52d884455ff5b72906ecaf116d601a5",
+    "mtime": 1796389587.8685575,
+    "seen": 1797439056.016852,
+    "ast_hash": "4d6582865b073388d832e9e6ec65f561",
     "semantic_hash": ""
   },
   "src/components/inventory/QrLabelPrint.jsx": {
@@ -594,9 +594,9 @@
     "semantic_hash": ""
   },
   "src/components/inventory/StockAdjustModal.jsx": {
-    "mtime": 1796119835.0669644,
-    "seen": 1796357188.7087495,
-    "ast_hash": "f96bf46e85df1e2751cb5ac53ce061d4",
+    "mtime": 1796389292.2045193,
+    "seen": 1797439056.0168583,
+    "ast_hash": "161c6ce3dcbbdfdd8fb4e8d7b462a63d",
     "semantic_hash": ""
   },
   "src/components/inventory/StockTable.jsx": {
@@ -618,9 +618,9 @@
     "semantic_hash": ""
   },
   "src/services/inventoryImageService.js": {
-    "mtime": 1794510168.903763,
-    "seen": 1794696060.3738675,
-    "ast_hash": "ce9356518aa798560ac072478f442250",
+    "mtime": 1797445027.3077488,
+    "seen": 1797449153.3054495,
+    "ast_hash": "16874193968f17262f798d8851b39246",
     "semantic_hash": ""
   },
   "src/services/productionService.js": {
@@ -768,15 +768,15 @@
     "semantic_hash": ""
   },
   "tests/inventoryImages.test.cjs": {
-    "mtime": 1794511081.8813846,
-    "seen": 1794696060.3750622,
-    "ast_hash": "b4e01c8fea59363f7d4a64209f26e4e1",
+    "mtime": 1797445027.7931533,
+    "seen": 1797449153.3056474,
+    "ast_hash": "870c95081d9b85566a54a3ec87242338",
     "semantic_hash": ""
   },
   "tests/inventoryTheme.test.cjs": {
-    "mtime": 1794303139.9321363,
-    "seen": 1794696060.375064,
-    "ast_hash": "51b1eedfcdcfbdccc7ee7fee2bf17262",
+    "mtime": 1796393536.408648,
+    "seen": 1797439056.017183,
+    "ast_hash": "e64fce1022f20e1b7084b224f57fb42f",
     "semantic_hash": ""
   },
   "tests/inventoryUi.test.cjs": {
@@ -1104,9 +1104,9 @@
     "semantic_hash": ""
   },
   "src/components/common/DbCombobox.jsx": {
-    "mtime": 1796355821.3008182,
-    "seen": 1796357188.708688,
-    "ast_hash": "21a7452d43cd629cd389a1a5d97b1c28",
+    "mtime": 1796529697.9747016,
+    "seen": 1797439056.016778,
+    "ast_hash": "1901c45500aff9976529369718e1431f",
     "semantic_hash": ""
   },
   "tests/searchComboboxAndModalLock.test.cjs": {
@@ -1128,9 +1128,9 @@
     "semantic_hash": ""
   },
   "src/components/checklists/ChecklistPhotoPickerModal.jsx": {
-    "mtime": 1796355734.722566,
-    "seen": 1796357188.7086794,
-    "ast_hash": "5b08a012aed5b929e2f81def02969166",
+    "mtime": 1796389220.5475955,
+    "seen": 1797439056.0167668,
+    "ast_hash": "7c1ae409dd4aa14d8aa6c8b3445525ec",
     "semantic_hash": ""
   },
   "src/components/checklists/ChecklistPrintSheet.jsx": {
@@ -1140,27 +1140,27 @@
     "semantic_hash": ""
   },
   "src/components/common/StatusDropdown.jsx": {
-    "mtime": 1796355902.5701222,
-    "seen": 1796357188.7087052,
-    "ast_hash": "50617387da87b177228fa18380e18293",
+    "mtime": 1796529615.042502,
+    "seen": 1797439056.016801,
+    "ast_hash": "5b8e500927207f468ddb4bfadfc45d6b",
     "semantic_hash": ""
   },
   "src/components/finance/HelperPayrollView.jsx": {
-    "mtime": 1796356146.298244,
-    "seen": 1796357188.7087135,
-    "ast_hash": "3730732e3f54123c0f717cbeccb75b32",
+    "mtime": 1797445026.8829496,
+    "seen": 1797449153.3053043,
+    "ast_hash": "31b6369559c58bcfd7332518d6613eb9",
     "semantic_hash": ""
   },
   "src/components/modals/PasswordResetLinkModal.jsx": {
-    "mtime": 1796356101.4919124,
-    "seen": 1796357188.708754,
-    "ast_hash": "b3968933ebd65a13508ebe86a290541e",
+    "mtime": 1796389268.909102,
+    "seen": 1797439056.0168657,
+    "ast_hash": "77e50e86856dbb86cdc654927bd6f056",
     "semantic_hash": ""
   },
   "src/components/modals/ProjectChecklistModal.jsx": {
-    "mtime": 1796356020.8410351,
-    "seen": 1796357188.7087557,
-    "ast_hash": "a1f22fcf804b9af5bf798a2a8e9cef36",
+    "mtime": 1797359741.0226386,
+    "seen": 1797439056.0168679,
+    "ast_hash": "5c7895c15936e14c8048316da551169f",
     "semantic_hash": ""
   },
   "src/hooks/useModalCloseGuard.jsx": {
@@ -1170,27 +1170,27 @@
     "semantic_hash": ""
   },
   "src/services/checklistService.js": {
-    "mtime": 1796054223.0245266,
-    "seen": 1796103382.5767186,
-    "ast_hash": "ba83f3a0e9517790d9e762f935d38d44",
+    "mtime": 1797445027.0709066,
+    "seen": 1797449153.305444,
+    "ast_hash": "abe002f5b2b57a0ba8b1a815f4e7737b",
     "semantic_hash": ""
   },
   "src/services/helperPayrollService.js": {
-    "mtime": 1796140880.1624599,
-    "seen": 1796357188.7088034,
-    "ast_hash": "8094458b494dceebc0ff1a05b5bbb9c0",
+    "mtime": 1797437244.7777393,
+    "seen": 1797439056.0169504,
+    "ast_hash": "5a6bf2d947061cd861704c03a3cb8ac4",
     "semantic_hash": ""
   },
   "src/utils/helperPayrollMath.js": {
-    "mtime": 1796118762.433421,
-    "seen": 1796357188.7088187,
-    "ast_hash": "e887b3c356a8a1e5137da8e59f7ad762",
+    "mtime": 1797437244.6172464,
+    "seen": 1797439056.0170035,
+    "ast_hash": "c3159ded8a2e34292e1bec6d3b46c88c",
     "semantic_hash": ""
   },
   "src/utils/rolePermissions.js": {
-    "mtime": 1796092439.285812,
-    "seen": 1796103382.5767424,
-    "ast_hash": "dbe426e4200e2c0ed6311e59530a6d54",
+    "mtime": 1797437164.8534122,
+    "seen": 1797439056.0170105,
+    "ast_hash": "d96aa7a3dd5c48308150aba0ffc96d3a",
     "semantic_hash": ""
   },
   "tests/helperPayroll.test.mjs": {
@@ -1278,9 +1278,9 @@
     "semantic_hash": ""
   },
   "src/Home.jsx": {
-    "mtime": 1796356239.6345663,
-    "seen": 1796357188.7086642,
-    "ast_hash": "630c33bbbea1c139e2a87ab228ead8a6",
+    "mtime": 1797438101.6452863,
+    "seen": 1797439056.016742,
+    "ast_hash": "e5179c1687701611f315d1e07539d7ab",
     "semantic_hash": ""
   },
   "src/components/common/FormField.jsx": {
@@ -1290,9 +1290,9 @@
     "semantic_hash": ""
   },
   "src/components/common/ModalShell.jsx": {
-    "mtime": 1796356007.3286808,
-    "seen": 1796357188.7086966,
-    "ast_hash": "89cb486ccf9079981ffe98fe1dd284a6",
+    "mtime": 1796629139.0799804,
+    "seen": 1797439056.01679,
+    "ast_hash": "abbb43522c1bb0053710a612bca182e0",
     "semantic_hash": ""
   },
   "src/components/finance/PayrollVoucherPrintSheet.jsx": {
@@ -1302,9 +1302,9 @@
     "semantic_hash": ""
   },
   "src/components/staff/StaffAttendanceTab.jsx": {
-    "mtime": 1796356243.1425219,
-    "seen": 1796357188.7087655,
-    "ast_hash": "d237c3e1adb6f425a53a514f35df4913",
+    "mtime": 1797360275.0573175,
+    "seen": 1797439056.0168843,
+    "ast_hash": "d990f375517770cb03852678b2aa1321",
     "semantic_hash": ""
   },
   "src/hooks/useFocusTrap.js": {
@@ -1326,9 +1326,9 @@
     "semantic_hash": ""
   },
   "src/schemas/payrollAndAttendanceSchema.js": {
-    "mtime": 1796118954.7206995,
-    "seen": 1796357188.7087913,
-    "ast_hash": "512e24f79512db431de96a9f8e2ca291",
+    "mtime": 1797359645.4012911,
+    "seen": 1797439056.0169327,
+    "ast_hash": "57619ae1db3639e3c96574198754001d",
     "semantic_hash": ""
   },
   "src/services/attendanceService.js": {
@@ -1377,6 +1377,708 @@
     "mtime": 1796359141.3201692,
     "seen": 1796380035.792512,
     "ast_hash": "69fe558465975065038877be2db28bc0",
+    "semantic_hash": ""
+  },
+  "api/_lib/discordBuilder.js": {
+    "mtime": 1797438482.5599537,
+    "seen": 1797439056.0166469,
+    "ast_hash": "13db506ef5873cbdc382d8817865ddd4",
+    "semantic_hash": ""
+  },
+  "api/_lib/lineCrypto.js": {
+    "mtime": 1797438482.2138162,
+    "seen": 1797439056.0166502,
+    "ast_hash": "bb089ba0ec1b3a2d017dcbad6391c3a9",
+    "semantic_hash": ""
+  },
+  "api/_lib/lineFlexBuilder.js": {
+    "mtime": 1797438482.3898675,
+    "seen": 1797439056.0166523,
+    "ast_hash": "8be0a0712228dce1086ddb72b7fccc86",
+    "semantic_hash": ""
+  },
+  "api/_lib/supabaseAdmin.js": {
+    "mtime": 1797438482.0160017,
+    "seen": 1797439056.0166543,
+    "ast_hash": "1ee522c32914d91120d7ec1f23a93c1f",
+    "semantic_hash": ""
+  },
+  "api/line/webhook/[botId].js": {
+    "mtime": 1797438642.491742,
+    "seen": 1797439056.0166564,
+    "ast_hash": "bfcfe6791fe18aeb22d3ecb15f80e627",
+    "semantic_hash": ""
+  },
+  "api/notifications/discord-summary.js": {
+    "mtime": 1797438642.87703,
+    "seen": 1797439056.0166824,
+    "ast_hash": "8020b2044ad14eb0fe94eb4def7db510",
+    "semantic_hash": ""
+  },
+  "api/notifications/dispatch.js": {
+    "mtime": 1797438642.6825225,
+    "seen": 1797439056.016698,
+    "ast_hash": "01f95e3ffce0500e5ac21bd25924f708",
+    "semantic_hash": ""
+  },
+  "src/Studio3DHub.jsx": {
+    "mtime": 1796529773.3226888,
+    "seen": 1797439056.0167563,
+    "ast_hash": "c362047312360a5546b27a319a923ef3",
+    "semantic_hash": ""
+  },
+  "src/Tasks.jsx": {
+    "mtime": 1797448697.0186293,
+    "seen": 1797449153.305255,
+    "ast_hash": "43d5ddaf7e47acfe86fa967230587412",
+    "semantic_hash": ""
+  },
+  "src/Tutorials.jsx": {
+    "mtime": 1797448806.02796,
+    "seen": 1797449153.3052566,
+    "ast_hash": "49e75f2503c112e23c407484219c5567",
+    "semantic_hash": ""
+  },
+  "src/components/common/Studio3DIcon.jsx": {
+    "mtime": 1796530094.7285073,
+    "seen": 1797439056.0168028,
+    "ast_hash": "01600db8936d3491e8dd89b7d95f3353",
+    "semantic_hash": ""
+  },
+  "src/components/home/HomeWorkSummaryCard.jsx": {
+    "mtime": 1797448689.007442,
+    "seen": 1797449153.3053076,
+    "ast_hash": "b45c1fc31aa544ccc56e6fb04cf4e133",
+    "semantic_hash": ""
+  },
+  "src/components/modals/CreateStudio3DModal.jsx": {
+    "mtime": 1796625786.9203198,
+    "seen": 1797439056.016864,
+    "ast_hash": "678a03ab2bc5fe915047ea9da4af923e",
+    "semantic_hash": ""
+  },
+  "src/components/modals/Studio3DDetailModal.jsx": {
+    "mtime": 1796625786.7103782,
+    "seen": 1797439056.0168715,
+    "ast_hash": "b6a0b55981748e38dff7b583d8c36041",
+    "semantic_hash": ""
+  },
+  "src/components/settings/DiscordWebhookManager.jsx": {
+    "mtime": 1797437852.043638,
+    "seen": 1797439056.01688,
+    "ast_hash": "219be5ac2b867a2d82e0c691dd35bfd6",
+    "semantic_hash": ""
+  },
+  "src/components/settings/LineMultiBotManager.jsx": {
+    "mtime": 1797444187.5988474,
+    "seen": 1797449153.3053901,
+    "ast_hash": "5a91c2ddf16d2667df598786cca794f9",
+    "semantic_hash": ""
+  },
+  "src/components/tasks/ProjectWorkAssignmentsSection.jsx": {
+    "mtime": 1797448688.4058673,
+    "seen": 1797449153.3053942,
+    "ast_hash": "ed107103b7464e42beb065704e40eea5",
+    "semantic_hash": ""
+  },
+  "src/components/tasks/QuickAddTaskModal.jsx": {
+    "mtime": 1797446930.2815242,
+    "seen": 1797449153.3053963,
+    "ast_hash": "fdfc117a55d4877c6cba71825ac38bdb",
+    "semantic_hash": ""
+  },
+  "src/components/tasks/TaskCard.jsx": {
+    "mtime": 1797437935.0912433,
+    "seen": 1797439056.0168896,
+    "ast_hash": "26c63a186fa8536a5063a85bfa3dd48c",
+    "semantic_hash": ""
+  },
+  "src/components/tasks/TaskDetailModal.jsx": {
+    "mtime": 1797448750.1014094,
+    "seen": 1797449153.3054,
+    "ast_hash": "d3b5397c0b5f03f21732943d11a7cea4",
+    "semantic_hash": ""
+  },
+  "src/components/tutorials/TutorialFormModal.jsx": {
+    "mtime": 1797448806.5987072,
+    "seen": 1797449153.3054013,
+    "ast_hash": "6f7294b90068596fe67c399b672b50f7",
+    "semantic_hash": ""
+  },
+  "src/components/tutorials/TutorialMediaUploader.jsx": {
+    "mtime": 1797444187.0094345,
+    "seen": 1797449153.305403,
+    "ast_hash": "24096109ea7928dd102e1f273be8b804",
+    "semantic_hash": ""
+  },
+  "src/components/tutorials/TutorialViewerModal.jsx": {
+    "mtime": 1797437757.452828,
+    "seen": 1797439056.016896,
+    "ast_hash": "aa07df6177886c7a19100cdaab17035e",
+    "semantic_hash": ""
+  },
+  "src/schemas/workHubSchema.js": {
+    "mtime": 1797447045.9326952,
+    "seen": 1797449153.3054404,
+    "ast_hash": "e78be27433949dd6a26890255ae94447",
+    "semantic_hash": ""
+  },
+  "src/services/studio3dService.js": {
+    "mtime": 1796629139.8071837,
+    "seen": 1797439056.0169566,
+    "ast_hash": "84bb24960aa533f25d71cbb9319d51af",
+    "semantic_hash": ""
+  },
+  "src/services/tutorialService.js": {
+    "mtime": 1797448676.1486988,
+    "seen": 1797449153.3054602,
+    "ast_hash": "46b5414c477020adccbaa85715f42944",
+    "semantic_hash": ""
+  },
+  "src/services/workAssignmentService.js": {
+    "mtime": 1797448676.3100934,
+    "seen": 1797449153.3054638,
+    "ast_hash": "94cd8fe493927c8e42c64183e28cbb47",
+    "semantic_hash": ""
+  },
+  "src/utils/studio3dChecklistSync.js": {
+    "mtime": 1796493453.904767,
+    "seen": 1797439056.0170176,
+    "ast_hash": "6730a88a5d4680582ea5f83aba9fa261",
+    "semantic_hash": ""
+  },
+  "src/utils/tutorialMedia.js": {
+    "mtime": 1797444844.4454656,
+    "seen": 1797449153.3054876,
+    "ast_hash": "fae02c2c97addfb0a0a6ebec07d8f1cb",
+    "semantic_hash": ""
+  },
+  "src/utils/workHubMath.js": {
+    "mtime": 1797446929.8172667,
+    "seen": 1797449153.3054926,
+    "ast_hash": "7b93bb2b9396e80fdeacfda2df06ede0",
+    "semantic_hash": ""
+  },
+  "studio3d/package.json": {
+    "mtime": 1796492995.7288246,
+    "seen": 1797439056.0170286,
+    "ast_hash": "052e9036440a4067cf75a062c4e86671",
+    "semantic_hash": ""
+  },
+  "studio3d/postcss.config.js": {
+    "mtime": 1796442607.7199645,
+    "seen": 1797439056.0170305,
+    "ast_hash": "9a944fbda06979be39571bd9bd00b0d9",
+    "semantic_hash": ""
+  },
+  "studio3d/src/App.jsx": {
+    "mtime": 1796708017.0652728,
+    "seen": 1797439056.0170326,
+    "ast_hash": "98c2bb6fd9f331c38a699d880703c73f",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/common/ConfirmDialog.jsx": {
+    "mtime": 1796629118.2280996,
+    "seen": 1797439056.0170345,
+    "ast_hash": "2aab3cde180b7cde9d8a3a77f039c984",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/common/Toast.jsx": {
+    "mtime": 1796625845.9076984,
+    "seen": 1797439056.0170362,
+    "ast_hash": "320ad47b7cc34d4639d7fd0317c821e3",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/DimensionGuides.jsx": {
+    "mtime": 1796465767.0482187,
+    "seen": 1797439056.0170379,
+    "ast_hash": "8228e3f7fda42377e190118356f01c03",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/FloralClusterMesh.jsx": {
+    "mtime": 1796444246.2605517,
+    "seen": 1797439056.0170395,
+    "ast_hash": "8a172f0849584c0cc772ac391fb72a31",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/LightFixtureMesh.jsx": {
+    "mtime": 1796640270.6281853,
+    "seen": 1797439056.0170414,
+    "ast_hash": "e0c2d153ee5731b69c8004a4001500c5",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/MoneyCakeMesh.jsx": {
+    "mtime": 1796444245.4848514,
+    "seen": 1797439056.0170426,
+    "ast_hash": "ca2505107f69b23531fd68bb2d62500d",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/PngBoardMesh.jsx": {
+    "mtime": 1796453414.7876263,
+    "seen": 1797439056.0170445,
+    "ast_hash": "a519035eed0b02bbd6a2522751d26794",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/PrimitiveMesh.jsx": {
+    "mtime": 1796619389.7126706,
+    "seen": 1797439056.0170462,
+    "ast_hash": "b726d9c9400b137e2fe5a059ed86f1a3",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/StudioBadgeSprite.jsx": {
+    "mtime": 1796452650.5916526,
+    "seen": 1797439056.017048,
+    "ast_hash": "c0ebc198e44d23f7abf235547de2d314",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/StudioCanvas.jsx": {
+    "mtime": 1796640269.8869526,
+    "seen": 1797439056.0170496,
+    "ast_hash": "dd7a2c0e5405ded5e472097b0b46bd64",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/StudioEnvironment.jsx": {
+    "mtime": 1796640270.2376218,
+    "seen": 1797439056.0170515,
+    "ast_hash": "ea2619795ae87a727923218ae51a1b8f",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/TablePrimitiveMesh.jsx": {
+    "mtime": 1796619292.8272946,
+    "seen": 1797439056.017053,
+    "ast_hash": "b93e457d291503d899e30d3588de9bda",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/scene/VenueBackdropMesh.jsx": {
+    "mtime": 1796468852.4065552,
+    "seen": 1797439056.0170548,
+    "ast_hash": "90a83e5bbdd15d793c98056b7f1bb6b5",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/CatalogPolygonPreview.jsx": {
+    "mtime": 1796530445.1484168,
+    "seen": 1797439056.0170565,
+    "ast_hash": "eb017e9aebcaa3161c8fab1bc1f1fb20",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/ExportModal.jsx": {
+    "mtime": 1796629117.6757722,
+    "seen": 1797439056.0170581,
+    "ast_hash": "a420588baa7595e8387d98ecd4524e22",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/LeftCatalogPanel.jsx": {
+    "mtime": 1796530445.3632739,
+    "seen": 1797439056.0170598,
+    "ast_hash": "0df004e155818effb2cdc5f6da10315d",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/MobileBottomSheet.jsx": {
+    "mtime": 1796641642.1645384,
+    "seen": 1797439056.0170615,
+    "ast_hash": "e10212b0a3b835a17abc9d4fb2862f92",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/PricingSummaryModal.jsx": {
+    "mtime": 1796629116.8953967,
+    "seen": 1797439056.0170634,
+    "ast_hash": "caf83c2203136ecb9ac303e9b9228ff6",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/RightInspectorPanel.jsx": {
+    "mtime": 1796703302.2893813,
+    "seen": 1797439056.017065,
+    "ast_hash": "7c6048e283b6e598d2437954a4a73bf3",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/TopBar.jsx": {
+    "mtime": 1796708033.662892,
+    "seen": 1797439056.0170665,
+    "ast_hash": "ba26ed6bf27ca77852f2b42dd4aa0d6f",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/VenueScenePickerButton.jsx": {
+    "mtime": 1796468006.4002454,
+    "seen": 1797439056.0170684,
+    "ast_hash": "8874595689462f830f7b12f884c2e9b9",
+    "semantic_hash": ""
+  },
+  "studio3d/src/components/ui/VideoStudioOverlay.jsx": {
+    "mtime": 1796640301.3448288,
+    "seen": 1797439056.0170698,
+    "ast_hash": "b7d27fc0e9a4f090d71a543e6232eaf8",
+    "semantic_hash": ""
+  },
+  "studio3d/src/constants/studioCatalog.js": {
+    "mtime": 1796531870.2039094,
+    "seen": 1797439056.0170717,
+    "ast_hash": "8422ec5ac6568789ada0b053a3e06d6d",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/banknoteTextures.js": {
+    "mtime": 1796443231.88591,
+    "seen": 1797439056.0170734,
+    "ast_hash": "d5801270c0514f64e80a17a756b3fd2b",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/exportStudioImage.js": {
+    "mtime": 1796640270.8994381,
+    "seen": 1797439056.017075,
+    "ast_hash": "5e81d407118acb39e2fab2d1745358c7",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/floralProcedural.js": {
+    "mtime": 1796443287.7359118,
+    "seen": 1797439056.0170765,
+    "ast_hash": "f87cbfa9bb456a60be79b6fe8541a970",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/glbFloralLoader.js": {
+    "mtime": 1796443179.3439724,
+    "seen": 1797439056.0170782,
+    "ast_hash": "7726cf641f8b9ee2ff783546ab8783b9",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/pngContourTracer.js": {
+    "mtime": 1796453406.1084013,
+    "seen": 1797439056.0170803,
+    "ast_hash": "4ce46385d982ed2347408f88da32b492",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/podiumTextureUtils.js": {
+    "mtime": 1796448294.8239803,
+    "seen": 1797439056.0170822,
+    "ast_hash": "d9aa358303fc680dbf21570141f6071f",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/snapEngine.js": {
+    "mtime": 1796531870.7111638,
+    "seen": 1797439056.0170836,
+    "ast_hash": "f6fca4c70b1f74b4dcd341c7d0d8e639",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/surfaceFinishTextures.js": {
+    "mtime": 1796530145.8984487,
+    "seen": 1797439056.0170856,
+    "ast_hash": "ab5ba66c2496f6ab6d012f867dde1e04",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/videoCameraSpline.js": {
+    "mtime": 1796465771.18634,
+    "seen": 1797439056.0170875,
+    "ast_hash": "b2988a27b2fb8f48134c935a18808bba",
+    "semantic_hash": ""
+  },
+  "studio3d/src/engine/videoExporter.js": {
+    "mtime": 1796640271.1460092,
+    "seen": 1797439056.0170891,
+    "ast_hash": "bd19ca5a82d603f5ab75470c4739b7e0",
+    "semantic_hash": ""
+  },
+  "studio3d/src/main.jsx": {
+    "mtime": 1796442608.118271,
+    "seen": 1797439056.017091,
+    "ast_hash": "253d4db42a0b217629b29497cec5becb",
+    "semantic_hash": ""
+  },
+  "studio3d/src/services/mediaCacheService.js": {
+    "mtime": 1797445007.0281558,
+    "seen": 1797449153.305563,
+    "ast_hash": "bc4e477a8e7182a378ed6a3bf41de279",
+    "semantic_hash": ""
+  },
+  "studio3d/src/services/sceneSyncService.js": {
+    "mtime": 1797445050.4047277,
+    "seen": 1797449153.3055646,
+    "ast_hash": "eb7de4facd22c226c29dafe16d556b70",
+    "semantic_hash": ""
+  },
+  "studio3d/src/services/studioCloudConfig.js": {
+    "mtime": 1796527720.3044627,
+    "seen": 1797439056.0170963,
+    "ast_hash": "5dec77e6f59ce109d61b2ae4513b4627",
+    "semantic_hash": ""
+  },
+  "studio3d/src/services/studioDb.js": {
+    "mtime": 1796493406.866589,
+    "seen": 1797439056.017098,
+    "ast_hash": "0a50ceea44f2bcfccc82352ef90408f2",
+    "semantic_hash": ""
+  },
+  "studio3d/src/store/useSceneStore.js": {
+    "mtime": 1796708026.824564,
+    "seen": 1797439056.0170996,
+    "ast_hash": "3f37fdc18057d6ee8ef66c2d3355fa84",
+    "semantic_hash": ""
+  },
+  "studio3d/src/utils/bomPricingCalculator.js": {
+    "mtime": 1796531871.104811,
+    "seen": 1797439056.0171013,
+    "ast_hash": "4e880c9779222f0c342c41f3b767bdbf",
+    "semantic_hash": ""
+  },
+  "studio3d/src/utils/catalogItems.js": {
+    "mtime": 1796530077.7724698,
+    "seen": 1797439056.0171034,
+    "ast_hash": "e1bfddebb256fec4f876e06a7f3162da",
+    "semantic_hash": ""
+  },
+  "studio3d/src/utils/checklistSmartDiff.js": {
+    "mtime": 1796530078.4958646,
+    "seen": 1797439056.0171049,
+    "ast_hash": "72695827e98ee78ebce9be6bdd53649c",
+    "semantic_hash": ""
+  },
+  "studio3d/src/utils/imageProcessor.js": {
+    "mtime": 1796453410.0995283,
+    "seen": 1797439056.0171068,
+    "ast_hash": "adfec90007d008711c7e72cf5f22bfa8",
+    "semantic_hash": ""
+  },
+  "studio3d/src/utils/renderQuality.js": {
+    "mtime": 1796640268.9782777,
+    "seen": 1797439056.0171082,
+    "ast_hash": "7b15c54c733e4c0f95feeaf2625dbbb9",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/bomPricingCalculator.test.mjs": {
+    "mtime": 1796465806.5944383,
+    "seen": 1797439056.01711,
+    "ast_hash": "fd4eabb85cbeab6dadc36ce66504ae68",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/catalogItems.test.mjs": {
+    "mtime": 1796530425.937235,
+    "seen": 1797439056.0171115,
+    "ast_hash": "7be7558524e4b5f923187515ea7ac564",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/cloudSync.test.mjs": {
+    "mtime": 1797445050.743542,
+    "seen": 1797449153.305585,
+    "ast_hash": "673c597e716e13ce89ae44791cfc65ff",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/pngContourTracer.test.mjs": {
+    "mtime": 1796453422.310748,
+    "seen": 1797439056.0171149,
+    "ast_hash": "c4c61db2c0524090ead2b3369f402a18",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/podiumTextureUtils.test.mjs": {
+    "mtime": 1796448408.4433432,
+    "seen": 1797439056.0171168,
+    "ast_hash": "28c09c1bd41fe9904775501f494a1942",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/renderQuality.test.mjs": {
+    "mtime": 1796640355.2145457,
+    "seen": 1797439056.0171182,
+    "ast_hash": "2f6ef69c0bade790d2574f3de22059a2",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/sceneStore.test.mjs": {
+    "mtime": 1796708027.0105495,
+    "seen": 1797439056.01712,
+    "ast_hash": "3d0682e04d7193366f344155cd812014",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/snapEngine.test.mjs": {
+    "mtime": 1796443568.884125,
+    "seen": 1797439056.0171218,
+    "ast_hash": "6ad253c4689580ac48acf0342f940eac",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/tablesAndSurfaceFinish.test.mjs": {
+    "mtime": 1796619518.5324812,
+    "seen": 1797439056.0171237,
+    "ast_hash": "d756a09261ad8c91b6448ada02ef4925",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/videoCameraSpline.test.mjs": {
+    "mtime": 1796465842.7479362,
+    "seen": 1797439056.0171254,
+    "ast_hash": "7a4815e70e10b7c7f7ed854e7c2a4448",
+    "semantic_hash": ""
+  },
+  "studio3d/tests/videoExporter.test.mjs": {
+    "mtime": 1796471883.3606074,
+    "seen": 1797439056.0171268,
+    "ast_hash": "3ee5bb3fe2f6d9819499673dfcfff5d8",
+    "semantic_hash": ""
+  },
+  "studio3d/vite.config.js": {
+    "mtime": 1796629116.3524904,
+    "seen": 1797439056.0171287,
+    "ast_hash": "8635097c1fd1194b04bea20e74e70349",
+    "semantic_hash": ""
+  },
+  "tests/attendanceApproval.test.mjs": {
+    "mtime": 1797359645.7333279,
+    "seen": 1797439056.0171309,
+    "ast_hash": "e727cc35479dbccc2f429451a6f4972d",
+    "semantic_hash": ""
+  },
+  "tests/checklistSwipeConfirm.test.cjs": {
+    "mtime": 1797359762.1756818,
+    "seen": 1797439056.017135,
+    "ast_hash": "8ce130646d4702af26bdd12723a89193",
+    "semantic_hash": ""
+  },
+  "tests/crossMonthSearch.test.cjs": {
+    "mtime": 1797385377.2559693,
+    "seen": 1797439056.0171366,
+    "ast_hash": "1575f193d60b0be3ea4a7dfeabdc1cdc",
+    "semantic_hash": ""
+  },
+  "tests/financePrintAndFont.test.cjs": {
+    "mtime": 1796485905.3651724,
+    "seen": 1797439056.0171382,
+    "ast_hash": "4e103fe1081f07f991a67eb977f330b9",
+    "semantic_hash": ""
+  },
+  "tests/financeSlipsHydration.test.cjs": {
+    "mtime": 1797384467.4160657,
+    "seen": 1797439056.01714,
+    "ast_hash": "479b2bbdd0aa3c74cb9bd2196e99f5ec",
+    "semantic_hash": ""
+  },
+  "tests/imageViewerIndex.test.cjs": {
+    "mtime": 1797385749.4819412,
+    "seen": 1797439056.0171642,
+    "ast_hash": "709d3f6f2ee038e239f2c137d103b56a",
+    "semantic_hash": ""
+  },
+  "tests/lineWebhookAndNotifications.test.cjs": {
+    "mtime": 1797438761.6445868,
+    "seen": 1797439056.017189,
+    "ast_hash": "ed75486912e82ef0285d2635d9b79824",
+    "semantic_hash": ""
+  },
+  "tests/projectImageDelete.test.cjs": {
+    "mtime": 1797360134.7469013,
+    "seen": 1797439056.01721,
+    "ast_hash": "fd7a3976674c1a6ceaf61263dc65f0f1",
+    "semantic_hash": ""
+  },
+  "tests/staffModalPortal.test.cjs": {
+    "mtime": 1796703349.3910856,
+    "seen": 1797439056.0172255,
+    "ast_hash": "6d4ad26d08da2c3435f185cfd7523b92",
+    "semantic_hash": ""
+  },
+  "tests/studio3dIntegration.test.cjs": {
+    "mtime": 1797445357.7711887,
+    "seen": 1797449153.3056896,
+    "ast_hash": "88f66933d532b90bba82272d65047dce",
+    "semantic_hash": ""
+  },
+  "tests/studio3dNumberStepper.test.cjs": {
+    "mtime": 1796703339.4909165,
+    "seen": 1797439056.0172288,
+    "ast_hash": "3dedf52c20c58397b1cfcb2db2b5668e",
+    "semantic_hash": ""
+  },
+  "tests/workHubMathAndMedia.test.cjs": {
+    "mtime": 1797444187.8204837,
+    "seen": 1797449153.3056984,
+    "ast_hash": "4c87206428c3068997bdfe1e84ed032f",
+    "semantic_hash": ""
+  },
+  "tests/workHubPayrollSync.test.cjs": {
+    "mtime": 1797437298.9310021,
+    "seen": 1797439056.0172393,
+    "ast_hash": "06ce99e0a61726abc87eea35a99b049e",
+    "semantic_hash": ""
+  },
+  "tests/workHubSql.test.cjs": {
+    "mtime": 1797436984.8306189,
+    "seen": 1797439056.0172412,
+    "ast_hash": "b22a99303cb7769df601d199e9b84529",
+    "semantic_hash": ""
+  },
+  "studio3d/index.html": {
+    "mtime": 1796496405.0183437,
+    "seen": 1797439056.0173225,
+    "ast_hash": "ba26f0296f90b7766cc9bb3c7fbd171d",
+    "semantic_hash": ""
+  },
+  "\u0e1e\u0e23\u0e35\u0e40\u0e0b\u0e19\u0e23\u0e30\u0e1a\u0e1a\u0e21\u0e2d\u0e1a\u0e2b\u0e21\u0e32\u0e22\u0e07\u0e32\u0e19\u0e41\u0e25\u0e30\u0e04\u0e25\u0e31\u0e07\u0e27\u0e34\u0e18\u0e35\u0e17\u0e33.html": {
+    "mtime": 1797336463.32681,
+    "seen": 1797439056.0173292,
+    "ast_hash": "732b6b1309ff0eb72557f8f94efce6b6",
+    "semantic_hash": ""
+  },
+  "\u0e41\u0e1c\u0e19 Studio 3D.md": {
+    "mtime": 1796466509.0636039,
+    "seen": 1797439056.0173333,
+    "ast_hash": "4c87484b39154569087d56a6150cc183",
+    "semantic_hash": ""
+  },
+  "\u0e41\u0e1c\u0e19\u0e1e\u0e31\u0e12\u0e19\u0e32\u0e23\u0e30\u0e1a\u0e1a\u0e21\u0e2d\u0e1a\u0e2b\u0e21\u0e32\u0e22\u0e07\u0e32\u0e19\u0e41\u0e25\u0e30\u0e04\u0e25\u0e31\u0e07\u0e27\u0e34\u0e18\u0e35\u0e17\u0e33.md": {
+    "mtime": 1797334704.0034218,
+    "seen": 1797439056.0173376,
+    "ast_hash": "a85c0f0770603f2f6c31878b647d333f",
+    "semantic_hash": ""
+  },
+  "studio3d/public/apple-touch-icon.png": {
+    "mtime": 1796139863.3694906,
+    "seen": 1797439056.017397,
+    "ast_hash": "f58baf1b588b1791b55de666fce72a14",
+    "semantic_hash": ""
+  },
+  "studio3d/public/icon-192.png": {
+    "mtime": 1796139863.4075322,
+    "seen": 1797439056.0173986,
+    "ast_hash": "96bf3039b1a5ecdd742e07d1b162478b",
+    "semantic_hash": ""
+  },
+  "src/components/products/ProductFormModal.jsx": {
+    "mtime": 1797448806.238102,
+    "seen": 1797449153.3053696,
+    "ast_hash": "f19e04623cec74889f7195d6e789a9fb",
+    "semantic_hash": ""
+  },
+  "src/components/products/ProductViewerModal.jsx": {
+    "mtime": 1797447489.7372396,
+    "seen": 1797449153.3053713,
+    "ast_hash": "c90c137f8efb89b47f9527368fd205ee",
+    "semantic_hash": ""
+  },
+  "src/components/products/ProjectProductPickerModal.jsx": {
+    "mtime": 1797448806.4228723,
+    "seen": 1797449153.305373,
+    "ast_hash": "b0e7f7e052fd2c1971610d6289021f10",
+    "semantic_hash": ""
+  },
+  "src/services/productService.js": {
+    "mtime": 1797448675.9680133,
+    "seen": 1797449153.305451,
+    "ast_hash": "e231f5627acc157546f9db877afc7862",
+    "semantic_hash": ""
+  },
+  "src/utils/productCatalogMath.js": {
+    "mtime": 1797447047.1012385,
+    "seen": 1797449153.3054748,
+    "ast_hash": "bb49b802540b53dddcbf4746f9fdbd86",
+    "semantic_hash": ""
+  },
+  "src/utils/workHubBroadcast.js": {
+    "mtime": 1797448675.8079114,
+    "seen": 1797449153.3054912,
+    "ast_hash": "fa5e47aedd52e57e0fc65125dad6f5dd",
+    "semantic_hash": ""
+  },
+  "tests/productsCatalogAndSql.test.cjs": {
+    "mtime": 1797448873.3394296,
+    "seen": 1797449153.3056693,
+    "ast_hash": "eee8ddb17f397fc855e99f015248f9f6",
+    "semantic_hash": ""
+  },
+  "tests/workHubUiSmoke.test.cjs": {
+    "mtime": 1797448873.1498992,
+    "seen": 1797449153.3057036,
+    "ast_hash": "a667aef69eeb62247443a18e6bfef718",
     "semantic_hash": ""
   }
 }

@@ -112,6 +112,49 @@ export function mergeProjectWageItems(remoteProjectWages = [], activities = []) 
   return Array.from(byId.values());
 }
 
+export function mergeWorkAssignmentWageItems(remoteWorkWages = []) {
+  const byId = new Map();
+
+  for (const row of remoteWorkWages || []) {
+    if (!row || row.is_voided) continue;
+    const rawStatus = String(row.status || '').trim();
+    if (rawStatus !== 'waiting_payout' && rawStatus !== 'paid') continue;
+    const staffId = String(row.assignee_staff_id || row.staffId || '').trim();
+    if (!staffId || !row.id) continue;
+
+    const status = rawStatus === 'paid' ? 'paid' : 'waiting_payout';
+    const payoutStatus =
+      status === 'paid' || row.payout_status === 'paid' || row.payoutStatus === 'paid'
+        ? 'paid'
+        : 'unpaid';
+
+    byId.set(String(row.id), {
+      id: String(row.id),
+      source: 'WORK_ASSIGNMENT',
+      staffId,
+      projectId: String(row.project_id || row.projectId || row.projects?.id || ''),
+      projectName: row.project_name || row.projects?.name || row.projectName || '',
+      taskCode: row.task_code || row.taskCode || '',
+      title: row.title || '',
+      quantity: Number(row.quantity) || 1,
+      unitLabel: row.unit_label || row.unitLabel || 'ชิ้น',
+      unitRate: Number(row.unit_rate ?? row.unitRate) || 0,
+      date:
+        normalizeDateStr(row.assigned_date) ||
+        normalizeDateStr(row.date) ||
+        normalizeDateStr(row.reviewed_at) ||
+        normalizeDateStr(row.created_at),
+      amount: Math.max(0, Number(row.effective_amount ?? row.total_amount ?? row.amount) || 0),
+      status,
+      payoutStatus,
+      settlementId: row.settlement_id || row.settlementId || null,
+      slipUrl: row.payout_slip_url || row.slipUrl || ''
+    });
+  }
+
+  return Array.from(byId.values());
+}
+
 export function detectSameDayWageOverlap({
   staffId,
   dateStr,
@@ -171,6 +214,7 @@ export function detectSameDayWageOverlap({
 export function computeHelperStatement({
   staffId,
   projectWageItems = [],
+  workAssignmentWageItems = [],
   ledgerEntries = [],
   startDate = '',
   endDate = ''
@@ -182,6 +226,15 @@ export function computeHelperStatement({
   const personProjects = (projectWageItems || []).filter(
     (p) => String(p.staffId || p.helper_staff_id || '').trim() === sid
   );
+  const personWorkAssignments = (workAssignmentWageItems || []).filter((w) => {
+    if (!w || w.is_voided) return false;
+    if (String(w.staffId || w.assignee_staff_id || '').trim() !== sid) return false;
+    if (w.status !== undefined && w.status !== null && w.status !== '') {
+      const st = String(w.status).trim();
+      if (st !== 'waiting_payout' && st !== 'paid') return false;
+    }
+    return true;
+  });
   const personLedger = (ledgerEntries || []).filter(
     (e) => String(e.staff_id || e.staffId || '').trim() === sid
   );
@@ -256,11 +309,47 @@ export function computeHelperStatement({
     });
   }
 
+  for (const w of personWorkAssignments) {
+    const d =
+      normalizeDateStr(w.date) ||
+      normalizeDateStr(w.assigned_date) ||
+      normalizeDateStr(w.reviewed_at) ||
+      normalizeDateStr(w.created_at);
+    const amt = Math.max(0, Number(w.amount ?? w.effective_amount ?? w.total_amount) || 0);
+    const status =
+      w.payoutStatus === 'paid' || w.payout_status === 'paid' || w.status === 'paid'
+        ? 'paid'
+        : 'unpaid';
+    const settlementId = w.settlementId || w.settlement_id || null;
+    const isDirectPaid = status === 'paid' && !settlementId;
+
+    allEvents.push({
+      id: String(w.id),
+      kind: 'WORK_ASSIGNMENT',
+      date: d,
+      amount: amt,
+      projectId: String(w.projectId || w.project_id || w.projects?.id || ''),
+      projectName: w.projectName || w.project_name || w.projects?.name || '',
+      taskCode: w.taskCode || w.task_code || '',
+      title: w.title || '',
+      quantity: Number(w.quantity) || 1,
+      unitLabel: w.unitLabel || w.unit_label || 'ชิ้น',
+      note: w.title || '',
+      payoutStatus: status,
+      settlementId,
+      slipUrl: w.slipUrl || w.payout_slip_url || '',
+      isDirectPaid,
+      hasSameDayMix: Boolean(d && dailyDates.has(d)),
+      netDelta: isDirectPaid ? 0 : amt,
+      createdAt: ''
+    });
+  }
+
   allEvents.sort((a, b) => {
     const da = a.date || '0000-00-00';
     const dbDate = b.date || '0000-00-00';
     if (da !== dbDate) return da.localeCompare(dbDate);
-    const orderRank = { DAILY_WAGE: 1, PROJECT_WAGE: 2, ADVANCE: 3, SETTLEMENT: 4 };
+    const orderRank = { DAILY_WAGE: 1, PROJECT_WAGE: 2, WORK_ASSIGNMENT: 2.5, ADVANCE: 3, SETTLEMENT: 4 };
     return (orderRank[a.kind] || 9) - (orderRank[b.kind] || 9);
   });
 
@@ -283,15 +372,19 @@ export function computeHelperStatement({
 
   const dailyItems = periodEvents.filter((e) => e.kind === 'DAILY_WAGE');
   const projectItems = periodEvents.filter((e) => e.kind === 'PROJECT_WAGE');
+  const workAssignmentItems = periodEvents.filter((e) => e.kind === 'WORK_ASSIGNMENT');
   const advanceItems = periodEvents.filter((e) => e.kind === 'ADVANCE');
   const settlementItems = periodEvents.filter((e) => e.kind === 'SETTLEMENT');
 
   const dailyTotal = dailyItems.reduce((s, e) => s + e.amount, 0);
   const projectTotal = projectItems.reduce((s, e) => s + e.amount, 0);
-  const earnedTotal = dailyTotal + projectTotal;
+  const workAssignmentTotal = workAssignmentItems.reduce((s, e) => s + e.amount, 0);
+  const earnedTotal = dailyTotal + projectTotal + workAssignmentTotal;
 
   const paidDirectlyItems = periodEvents.filter(
-    (e) => (e.kind === 'DAILY_WAGE' || e.kind === 'PROJECT_WAGE') && e.isDirectPaid
+    (e) =>
+      (e.kind === 'DAILY_WAGE' || e.kind === 'PROJECT_WAGE' || e.kind === 'WORK_ASSIGNMENT') &&
+      e.isDirectPaid
   );
   const paidDirectlyTotal = paidDirectlyItems.reduce((s, e) => s + e.amount, 0);
   const advanceTotal = advanceItems.reduce((s, e) => s + e.amount, 0);
@@ -302,7 +395,7 @@ export function computeHelperStatement({
 
   const settleableWorkItems = allEvents.filter(
     (e) =>
-      (e.kind === 'DAILY_WAGE' || e.kind === 'PROJECT_WAGE') &&
+      (e.kind === 'DAILY_WAGE' || e.kind === 'PROJECT_WAGE' || e.kind === 'WORK_ASSIGNMENT') &&
       e.payoutStatus === 'unpaid' &&
       (!end || !e.date || e.date <= end)
   );
@@ -316,6 +409,8 @@ export function computeHelperStatement({
     dailyTotal,
     projectCount: projectItems.length,
     projectTotal,
+    workAssignmentCount: workAssignmentItems.length,
+    workAssignmentTotal,
     earnedTotal,
     paidDirectlyCount: paidDirectlyItems.length,
     paidDirectlyTotal,
@@ -327,6 +422,7 @@ export function computeHelperStatement({
     allTimeNetBalance,
     dailyItems,
     projectItems,
+    workAssignmentItems,
     advanceItems,
     settlementItems,
     timeline: periodEvents,
@@ -396,6 +492,23 @@ export function buildHelperLineSummaryText({ staffName, periodLabel, statement }
       .filter(Boolean)
       .join(' ');
     lines.push(`  • ${p.date || '-'} ${title}: ${p.amount.toLocaleString()} บ.${paidMark}`);
+  }
+
+  if (statement.workAssignmentCount > 0) {
+    lines.push(
+      `🧩 ค่าจ้างรายชิ้นงาน (${statement.workAssignmentCount} งาน): ${statement.workAssignmentTotal.toLocaleString()} บ.`
+    );
+    for (const w of statement.workAssignmentItems || []) {
+      const paidMark = w.isDirectPaid ? ' (จ่ายแล้ว ✓)' : '';
+      const label = [
+        w.taskCode ? `[${w.taskCode}]` : '',
+        w.title || w.note || 'ชิ้นงาน',
+        w.quantity ? `(${w.quantity} ${w.unitLabel || 'ชิ้น'})` : ''
+      ]
+        .filter(Boolean)
+        .join(' ');
+      lines.push(`  • ${w.date || '-'} ${label}: ${w.amount.toLocaleString()} บ.${paidMark}`);
+    }
   }
 
   lines.push('━━━━━━━━━━━━━━');

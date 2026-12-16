@@ -63,6 +63,16 @@ db.version(10).stores({
   staff_attendance: 'id, staff_id, work_date, [staff_id+work_date], status, updated_at'
 });
 
+db.version(11).stores({
+  tutorials: 'id, code, category, is_active, updated_at',
+  work_assignments: 'id, task_code, project_id, assignee_staff_id, status, assigned_date, deadline_at, updated_at',
+  work_assignment_reads: '[staff_id+assignment_id], staff_id, assignment_id, last_seen_updated_at'
+});
+
+db.version(12).stores({
+  products: 'id, code, category, is_active, updated_at'
+});
+
 // ป้องกัน Safari / มือถือ ลบแคชทิ้งด้วย Storage Persistence
 if (typeof window !== 'undefined' && navigator.storage && navigator.storage.persist) {
   navigator.storage.persist().then(persistent => {
@@ -82,7 +92,9 @@ export async function clearAllLocalDatabase() {
     try {
       const { resetWarehouseAuthSession } = await import('./warehouseService.js');
       resetWarehouseAuthSession();
-    } catch (e) {}
+    } catch {
+      // Ignore optional warehouse auth session reset failure
+    }
 
     if (db && Array.isArray(db.tables)) {
       await Promise.allSettled(

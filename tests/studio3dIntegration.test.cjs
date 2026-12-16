@@ -385,13 +385,14 @@ test('vercel.json routes /studio-3d-app before catch-all and installs studio3d',
 
   const idxExact = vercel.rewrites.findIndex((r) => r.source === '/studio-3d-app');
   const idxWildcard = vercel.rewrites.findIndex((r) => r.source === '/studio-3d-app/(.*)');
-  const idxCatchAll = vercel.rewrites.findIndex((r) => r.source === '/(.*)');
+  const idxCatchAll = vercel.rewrites.findIndex((r) => r.destination === '/index.html');
 
   assert.ok(idxExact >= 0, 'Missing rewrite for /studio-3d-app');
   assert.ok(idxWildcard >= 0, 'Missing rewrite for /studio-3d-app/(.*)');
-  assert.ok(idxCatchAll >= 0, 'Missing catch-all rewrite for /(.*)');
-  assert.ok(idxExact < idxCatchAll, '/studio-3d-app rewrite must precede /(.*)');
-  assert.ok(idxWildcard < idxCatchAll, '/studio-3d-app/(.*) rewrite must precede /(.*)');
+  assert.ok(idxCatchAll >= 0, 'Missing SPA catch-all rewrite to /index.html');
+  assert.ok(idxExact < idxCatchAll, '/studio-3d-app rewrite must precede SPA catch-all');
+  assert.ok(idxWildcard < idxCatchAll, '/studio-3d-app/(.*) rewrite must precede SPA catch-all');
+  assert.match(vercel.rewrites[idxCatchAll].source || '', /\(\?!api\//, 'SPA catch-all must exclude /api/ routes');
 });
 
 test('root package.json build script builds both main app and studio3d', () => {

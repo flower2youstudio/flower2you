@@ -11,6 +11,7 @@ import {
   generateIdempotencyKey
 } from './warehouseService.js';
 import { resolveWarehousePerson } from './productionService.js';
+import { uploadTutorialImageToDrive } from '../utils/tutorialMedia.js';
 
 const CHECKLIST_BROADCAST_CHANNEL = 'flower2u_global_sync';
 const CHECKLIST_REALTIME_TOPIC = 'flower2u_checklist_sync';
@@ -1455,81 +1456,8 @@ export async function scanAndBorrowToolForChecklist({
 // GOOGLE DRIVE PHOTO UPLOAD & SILENT CLEANUP (NEVER BASE64 IN SUPABASE)
 // =============================================================================
 
-async function compressChecklistImageToJpegDataUrl(file) {
-  const mime = String(file?.type || '').toLowerCase();
-  if (mime && !mime.startsWith('image/')) {
-    throw new Error('กรุณาเลือกรูปภาพไฟล์ JPG, PNG หรือ WebP');
-  }
-  if (!file?.size) {
-    throw new Error('ไม่พบข้อมูลไฟล์รูปภาพ กรุณาลองใหม่');
-  }
-  if (file.size > 50 * 1024 * 1024) {
-    throw new Error('ไฟล์รูปภาพมีขนาดใหญ่เกิน 50 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
-  }
-
-  const localUrl = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = localUrl;
-    await image.decode();
-
-    if (!image.naturalWidth || !image.naturalHeight) {
-      throw new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้');
-    }
-
-    const MAX_DATA_URL_CHARS = 2.4 * 1024 * 1024;
-    const renderAt = (maxEdge, quality) => {
-      const ratio = Math.min(
-        1,
-        maxEdge / Math.max(image.naturalWidth, image.naturalHeight)
-      );
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
-
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        throw new Error('อุปกรณ์นี้ไม่สามารถเตรียมรูปภาพได้ กรุณาลองเบราว์เซอร์อื่น');
-      }
-
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', quality);
-    };
-
-    // High-quality adaptive compression: keep crisp detail (up to 1600px @ 0.92), stepping down only if needed
-    const attempts = [
-      [1600, 0.92],
-      [1600, 0.86],
-      [1400, 0.82],
-      [1200, 0.78]
-    ];
-
-    let dataUrl = '';
-    for (const [edge, quality] of attempts) {
-      dataUrl = renderAt(edge, quality);
-      if (
-        dataUrl.startsWith('data:image/jpeg;base64,') &&
-        dataUrl.length <= MAX_DATA_URL_CHARS
-      ) {
-        return dataUrl;
-      }
-    }
-
-    if (!dataUrl.startsWith('data:image/jpeg;base64,')) {
-      throw new Error('ไม่สามารถแปลงไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น');
-    }
-    return dataUrl;
-  } finally {
-    URL.revokeObjectURL(localUrl);
-  }
-}
-
 /**
- * Compress checklist photo (JPEG max 1200px, quality 0.8) and upload to Google Drive.
+ * Upload checklist photo directly to Google Drive as raw binary (ZERO Base64 / ZERO Canvas compression).
  * Strictly returns `{ url, fileId }` with a remote Drive URL — NEVER returns base64.
  */
 export async function uploadChecklistPhotoToDrive(file, folderId, scriptUrl) {
@@ -1553,49 +1481,26 @@ export async function uploadChecklistPhotoToDrive(file, folderId, scriptUrl) {
     throw new Error('ลิงก์ระบบอัปโหลดรูปภาพ Google Drive ไม่ถูกต้อง');
   }
 
-  const fileData = await compressChecklistImageToJpegDataUrl(file);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60000);
-
   try {
-    const response = await fetch(endpoint.href, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'uploadAsset',
-        data: {
-          fileData,
-          mimeType: 'image/jpeg',
-          fileName: `checklist_${generateIdempotencyKey()}.jpg`,
-          folderId: cleanFolderId
-        }
-      })
-    });
+    const uploaded = await uploadTutorialImageToDrive(
+      file,
+      cleanFolderId,
+      endpoint.href,
+      'checklist',
+      {
+        entityId: 'checklist',
+        itemId: generateIdempotencyKey()
+      }
+    );
 
-    if (!response.ok) {
-      throw new Error('อัปโหลดรูปภาพไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
-    }
-
-    const result = await response.json();
-    if (result?.status !== 'success') {
-      throw new Error('อัปโหลดรูปภาพไปยัง Google Drive ไม่สำเร็จ');
-    }
-
-    const fileId =
-      result.fileId && /^[\w-]+$/.test(result.fileId) ? result.fileId : null;
-    const candidateUrl = fileId
-      ? `https://drive.google.com/uc?export=view&id=${fileId}`
-      : result.url;
-    const safeUrl = sanitizeRemoteImageUrl(candidateUrl);
-
+    const safeUrl = sanitizeRemoteImageUrl(uploaded?.url);
     if (!safeUrl) {
       throw new Error('ระบบไม่ได้รับลิงก์รูปภาพที่ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
     }
 
     return {
       url: safeUrl,
-      fileId
+      fileId: uploaded.fileId || null
     };
   } catch (err) {
     if (err?.name === 'AbortError') {
@@ -1605,8 +1510,6 @@ export async function uploadChecklistPhotoToDrive(file, folderId, scriptUrl) {
       err,
       'อัปโหลดรูปภาพไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'
     );
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
