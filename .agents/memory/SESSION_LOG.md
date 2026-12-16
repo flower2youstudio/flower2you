@@ -50,6 +50,57 @@
 
 ## 3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)
 
+### [2026-12-16 - แก้บั๊กกดดูรูป/สลิปแล้วเด้งไปรูปแรก (`ImageViewer` + ปุ่มสลิปหลายใบใน `Finance`)]
+- **สาเหตุ**: [`src/components/common/ImageViewer.jsx`](file:///D:/WebappDreame/Flower2U/src/components/common/ImageViewer.jsx) ตั้งค่าเริ่มต้น `initialIndex = 0` ทำให้เมื่อเรียกผ่าน `<ImageViewer src={{ images, initialIndex: idx, title }} />` (รูปอ้างอิง/สลิปในโปรเจกต์, ตารางสลิปหน้าการเงิน, หน้าต่างแชร์) ค่า `initialIndex` เป็น `0` เสมอและทับ `src.initialIndex` ตลอด
+- **สิ่งที่แก้ไข**:
+  - [`src/components/common/ImageViewer.jsx`](file:///D:/WebappDreame/Flower2U/src/components/common/ImageViewer.jsx): เอาค่าเริ่มต้น `= 0` ออกจาก prop `initialIndex`, เพิ่ม helper `resolveImageViewerInput` ให้รับ `src.initialIndex` ได้ถูกต้อง รองรับ `localPreview`/`url`/`src` และแมป index เดิมไม่ให้เลื่อนเมื่อมีรายการว่าง พร้อมคงการเลื่อนซ้าย-ขวา/คีย์บอร์ด/ซูมเหมือนเดิมทั้งหมด
+  - [`src/Finance.jsx`](file:///D:/WebappDreame/Flower2U/src/Finance.jsx): อัปเกรดปุ่มกดดูสลิปในตารางและบนการ์ดมือถือให้ส่ง `images: item._slips` ทั้งหมดแทน `item._slips[0]` เพื่อเลื่อนดูสลิปใบอื่นได้ครบ
+  - [`tests/imageViewerIndex.test.cjs`](file:///D:/WebappDreame/Flower2U/tests/imageViewerIndex.test.cjs): เพิ่มชุดทดสอบ 8 กรณี (`15/15 PASS`, ESLint 0 error/warning, `npm run build:main` ผ่าน)
+
+### [2026-12-16 - ปรับระบบค้นหาข้ามทุกเดือนโดยไม่อ้างอิงช่วงวันที่ให้เหมือนกันทุกหน้า (`Plans`, `Finance`, `Analytics`, `Calendar`)]
+- **สิ่งที่พัฒนาและปรับปรุง**:
+  1. **บริการค้นหาข้ามเดือนแบบประหยัด Egress (`src/services/syncService.js`)**:
+     - เพิ่ม `sanitizeSearchTermForPostgrest(raw)` และ `searchProjectsAcrossAllDates(rawQuery, { includeDetails, limit })` ค้นหาจาก `id`, `name`, `artist_name`, `customer_name`, `recipient_name`, `location_name`, `note` ด้วยคอลัมน์เบา (`PROJECT_LIST_COLUMNS`) + แคช 60 วินาที (`remoteProjectSearchCache`, เคลียร์ใน `resetProjectLoadCache`) + รักษา `images`, `slips`, `slipsHydratedAt` เดิมในเครื่องไว้ไม่ให้หาย
+  2. **หน้าแผนงาน (`src/App.jsx`)**:
+     - เมื่อพิมพ์คำค้นหา (`search.trim()`) ระบบข้ามการกรองวันที่ (`dateMode`/`date`) และยิง `searchProjectsAcrossAllDates` (debounce 300ms) ดึงงานที่อยู่นอกเดือนที่โหลดไว้มาแสดงรวมทันที พร้อมแถบแจ้ง `"กำลังค้นหาข้ามทุกเดือนจากข้อความที่พิมพ์ (ไม่จำกัดช่วงวันที่)"` เมื่อเคลียร์ช่องค้นหาจะกลับไปกรองตามเดือน/วันที่เดิม
+  3. **หน้าวิเคราะห์ธุรกิจ (`src/App.jsx`)**:
+     - เมื่อพิมพ์คำค้นหาในแท็บ `Analytics` ระบบส่ง `mode: 'all'` (debounce 300ms) ไปยัง Server RPC `fetchServerAnalytics` เพื่อสรุปสถิติของคำค้นนั้นข้ามทุกเดือน และตั้ง `dailyWageInAnalytics = 0` ขณะค้นหาเพื่อไม่ให้ค่าแรงรายวันทั่วไปปนกับยอดโปรเจกต์/ศิลปินที่ค้นหา
+  4. **หน้าการเงิน (`src/Finance.jsx`)**:
+     - เมื่อพิมพ์คำค้นหาใน `Finance` (แท็บที่ไม่ใช่ `payroll`) ระบบข้ามการกรองช่วงวันที่ ยิง `searchProjectsAcrossAllDates(q, { includeDetails: true })` (debounce 300ms) เพื่อดึงรายการรายรับ/รายจ่าย/สลิปของโปรเจกต์ข้ามเดือนมาแสดงครบ พร้อมให้แก้ไข/Void/ลบรายการบนผลลัพธ์ข้ามเดือนได้ผ่าน `effectiveActivities` และแสดงแถบแจ้งแบบเดียวกัน
+  5. **หน้าปฏิทินงาน (`src/Calendar.jsx`)**:
+     - เมื่อพิมพ์คำค้นหาบนปฏิทิน ระบบยิง `searchProjectsAcrossAllDates` (debounce 300ms) และแสดงกล่องสรุป `"ผลการค้นหาข้ามทุกเดือน"` เหนือปฏิทิน คลิกเปิดงานได้ทันทีหรือกด `"ไปเดือนนี้"` เพื่อกระโดดปฏิทินไปยังเดือนของงานนั้น
+  6. **ชุดทดสอบ (`tests/crossMonthSearch.test.cjs`)**:
+     - ตรวจสอบ sanitize, 0-query เมื่อว่าง, Zero-Egress column + preserve local slips + 60s TTL cache, `includeDetails: true`, error/IDB fallback และ wiring ครบทั้ง 4 หน้า (`16/16 PASS`, `npm run build:main` ผ่าน)
+
+### [2026-12-16 - ระบบยืนยันการเข้างานพนักงาน (`รอยืนยัน` / `ยืนยัน` / `ปฏิเสธ`) + เลือกวันที่และตัวกรอง/เรียงสถานะหน้าลงเวลา + หน้าต่างยืนยันก่อนสไลด์ลบเช็กลิสต์]
+- **สิ่งที่พัฒนาและปรับปรุง**:
+  1. **ระบบยืนยันการเข้างานด้วยตนเอง (`Home.jsx` ↔ `StaffAttendanceTab.jsx` ↔ SQL/Zod)**:
+     - [`src/Home.jsx`](file:///D:/WebappDreame/Flower2U/src/Home.jsx): เมื่อพนักงานกด `กดเข้างาน` เอง (ทั้งแถบบนจอคอมและแท็บมือถือ/แท็บเล็ต) ระบบบันทึกด้วยสถานะ `pending` (**`รอยืนยัน`**) และแสดงป้าย `รอยืนยัน` ค้างไว้จนกว่าหัวหน้าจะกดยืนยัน (รองรับครบ 6 สถานะ: ยังไม่ลงเวลา, `รอยืนยัน`, `ถูกปฏิเสธ`, `ลางาน`/`ขาดงาน`, กำลังทำงาน + `กดออกงาน`, ลงเวลาครบแล้ว)
+     - [`src/components/staff/StaffAttendanceTab.jsx`](file:///D:/WebappDreame/Flower2U/src/components/staff/StaffAttendanceTab.jsx):
+       - เมื่อพนักงานมีสถานะ `pending` การ์ดพนักงานขึ้นไฮไลต์สีอำพันพร้อมปุ่ม **`ยืนยัน`** (เปลี่ยนเป็น `present`) และ **`ปฏิเสธ`** (เปลี่ยนเป็น `rejected`) แทนปุ่ม `เข้างานตอนนี้` (รวมถึงปุ่มยืนยัน/ปฏิเสธในตารางประวัติและไม่ให้ส่งรายการ `pending`/`rejected` ลงค่าจ้างรายวัน)
+       - เพิ่มตัวเลือกวันที่ `<ModernDateTimePicker hasTime={false} compact />` พร้อมปุ่ม `กลับวันนี้` บนหัวข้อ `ลงเวลาวันนี้` และโหลดข้อมูลของวันที่เลือกอัตโนมัติ
+       - เพิ่มตัวกรองสถานะครบทุกสถานะ (`ทั้งหมด`, `รอยืนยัน`, `รอเข้างาน`, `มาทำงาน`, `มาสาย`, `ครึ่งวัน`, `ลางาน`, `ขาดงาน`, `ปฏิเสธ`) พร้อมตัวเลขสดและ `<StatusDropdown />` เรียงลำดับ (`รอยืนยันขึ้นก่อน`, `เรียงตามสถานะ`, `เวลาเข้างาน`, `ชื่อพนักงาน`)
+     - [`src/schemas/payrollAndAttendanceSchema.js`](file:///D:/WebappDreame/Flower2U/src/schemas/payrollAndAttendanceSchema.js) & [`database_scripts/add_attendance_approval_statuses.sql`](file:///D:/WebappDreame/Flower2U/database_scripts/add_attendance_approval_statuses.sql): ขยาย `status` รองรับ `'pending'` และ `'rejected'` พร้อม Trigger กันพนักงานอนุมัติตัวเอง (เจ้าของระบบต้องรัน SQL 1 ครั้งใน Supabase SQL Editor)
+  2. **หน้าต่างยืนยันตอนสไลด์ลบรายการเช็กลิสต์ ([`src/components/modals/ProjectChecklistModal.jsx`](file:///D:/WebappDreame/Flower2U/src/components/modals/ProjectChecklistModal.jsx))**:
+     - เพิ่ม state `pendingDeleteItem` และ `requestRemoveDraftItem()` เชื่อมทุกจุด `<SwipeToDeleteRow>` (รายการหลัก, รายการย่อย, เครื่องมือ/อุปกรณ์) ให้เปิด `<ConfirmDialog type="danger" />` (`z-[120]` เหนือ Modal `z-[100]`) ยืนยันก่อนลบ (พร้อมแจ้งจำนวนรายการย่อยที่จะถูกลบด้วย) โดยยังคงระบบ Undo Snackbar หลังยืนยันครบถ้วน
+  3. **แก้บั๊กลบรูปภาพอ้างอิง/สลิปโอนเงินที่บันทึกแล้วในโปรเจกต์ไม่ได้ ([`src/App.jsx`](file:///D:/WebappDreame/Flower2U/src/App.jsx))**:
+     - ต้นเหตุ: รูป/สลิปที่บันทึกแล้วจะโหลดกลับมาเป็น URL string ธรรมดา (ไม่มี `id`) ทำให้ `imgKey`/`slipKey` ตกไปเป็นเลข index (`0`, `1`, ...) แต่ `handleRemoveReferenceImage` / `handleRemoveSlip` นำไปเทียบกับ `id`/`url` (string) จึงลบไม่ออก
+     - แก้ไข: ส่ง `(imgKey, idx)` / `(slipKey, idx)` เข้าทั้งสองฟังก์ชัน ใช้ React `key` ที่ไม่ซ้ำกัน, ลบได้ทั้งรูปที่บันทึกแล้ว (string) / รูปซ้ำตามตำแหน่ง / รูปพรีอัปโหลด (object + ลบไฟล์ชั่วคราวบน Drive), และอัปเดต `uploadedImagesRef.current` ทันทีกันกดบันทึกเร็วแล้วค่าค้าง
+  4. **แก้หน้าการเงินไม่แสดงรูปสลิปจนกว่าจะไปเปิดโปรเจกต์ในหน้าแผนงานก่อน ([`src/services/syncService.js`](file:///D:/WebappDreame/Flower2U/src/services/syncService.js), [`src/Finance.jsx`](file:///D:/WebappDreame/Flower2U/src/Finance.jsx))**:
+     - ต้นเหตุ: `PROJECT_LIST_COLUMNS` ไม่ดึงคอลัมน์ `slips` (เพื่อคง Zero-Egress บนหน้าอื่น) ทำให้เมื่อเปิดหน้าการเงินบนโดเมน/เครื่องใหม่หรือโปรเจกต์ที่ยังไม่เคยกดเปิดในหน้าแผนงาน `item.slips` จะว่างจนกว่าจะเรียก `fetchProjectDetailOnDemand`
+     - แก้ไข: เพิ่ม `fetchProjectSlipsBatch()` (ดึงเฉพาะ 3 คอลัมน์ `id,slips,updated_at` แบบรวมกลุ่มทีละชุด 150 งาน เฉพาะโปรเจกต์ที่ยังไม่แคชหรือ `updated_at` เปลี่ยน) และติดตาม `slipsHydratedAt` ลง `db.projects` + เชื่อมเข้า `Finance.jsx` อัตโนมัติ (ใช้ได้ครบทั้งตารางสลิป, ตารางบัญชี, การ์ด, และพิมพ์ A4 โดยไม่คืนชีพสลิปที่เพิ่งถูกลบ)
+  5. **ชุดทดสอบที่เพิ่ม**: [`tests/attendanceApproval.test.mjs`](file:///D:/WebappDreame/Flower2U/tests/attendanceApproval.test.mjs) (`3/3 PASS`), [`tests/checklistSwipeConfirm.test.cjs`](file:///D:/WebappDreame/Flower2U/tests/checklistSwipeConfirm.test.cjs) (`5/5 PASS`), [`tests/projectImageDelete.test.cjs`](file:///D:/WebappDreame/Flower2U/tests/projectImageDelete.test.cjs) (`3/3 PASS`), และ [`tests/financeSlipsHydration.test.cjs`](file:///D:/WebappDreame/Flower2U/tests/financeSlipsHydration.test.cjs) (`4/4 PASS`)
+
+### [2026-12-15 - ออกแบบและจัดทำพิมพ์เขียวระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE Multi-Bot / Discord (`แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md` — ยังไม่เริ่มเขียนโค้ด)]
+- **เอกสารแผนที่สร้าง**: [`แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md`](file:///D:/WebappDreame/Flower2U/แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md) (ชื่อโมดูล **Flower2U Work Hub**, Draft v1.0 รอตรวจสอบก่อนเริ่มพัฒนา)
+- **5 ข้อตกลงสถาปัตยกรรมที่เจ้าของระบบอนุมัติแล้ว**:
+  1. **จังหวะนับต้นทุน & ค่าจ้าง**: นับยอดใบงานเข้าต้นทุนโปรเจกต์ (`total_expenses` / `net_profit`) ทันทีที่มอบหมาย/รับงาน (ยกเว้น `rejected`/`cancelled` = `฿0`) แต่ไหลเข้ายอดรอโอนใน `Home` Wallet และ `HelperPayrollView` เฉพาะงานที่หัวหน้าตรวจผ่านแล้ว (`waiting_payout` / `paid`)
+  2. **สถานะช่วงท้าย**: รวมตรวจผ่านเป็น `เสร็จสิ้น (รอจ่าย)` (`waiting_payout`) ในขั้นเดียว → เมื่อโอนเงิน/เคลียร์ยอดเปลี่ยนเป็น `จ่ายสำเร็จ` (`paid`)
+  3. **Flow ปุ่ม `+ เพิ่มงาน` บน `/tasks`**: 2 ขั้นใน Modal เดียวกัน (เลือกโปรเจกต์ผ่าน `<DbCombobox dbTable="projects" />` เรียงล่าสุดก่อน ➔ เปิดฟอร์มเพิ่มใบงานลงโปรเจกต์นั้นทันที พร้อมปุ่มลัดเปิดหน้าโปรเจกต์เต็ม)
+  4. **กลยุทธ์ LINE Multi-Bot & โควต้า 300 Push/บอท/เดือน**: ยิง Push เป็นค่าเริ่มต้นเฉพาะเหตุการณ์ต้องลงมือทำ (`งานใหม่/งานว่าง`, `ส่งกลับแก้ไข`, `จ่ายสำเร็จ`) ตั้งเปิด/ปิดรายเหตุการณ์ได้ใน Settings; ปุ่ม Flex Postback และพิมพ์ถามบอททั้งหมดใช้ Reply API (ฟรี 0 โควต้า) ผ่าน Vercel Serverless `/api/*`; แยกตาราง `line_bots` และ `discord_webhooks` เป็น Admin-only (ไม่เก็บใน `shop_settings` ที่ `anon` อ่านได้)
+  5. **วิดีโอคลัง Tutorial**: รองรับทั้ง YouTube, ลิงก์ Google Drive, และอัปโหลดไฟล์วิดีโอตรงเข้าโฟลเดอร์ `Tutorial` ด้วย Apps Script **Resumable Upload** (mint session URL ฝั่งเซิร์ฟเวอร์ ไม่ส่ง OAuth Token ให้หน้าเว็บ)
+- **กติกา Egress & โครงสร้าง**: แยกตาราง `work_assignments` ออกจาก `project_expenses` (กัน `save_project_with_items` ทับสถานะงานพนักงาน), บังคับตัวกรองเฉพาะ `รายวัน / รายสัปดาห์ / รายเดือน` (ห้ามมี `"ทั้งหมด"` ทั้ง UI และ SQL), และแบ่งเฟส Phase 0–6 พร้อมตาราง Multi-Agent Parallel Execution (Gemini 4 Only)
+
 ### [2026-12-08 - แก้บั๊กพิมพ์ตัวเลขขนาดแผ่นใน Studio 3D เด้งไปเลข 5 + แก้ Modal หน้าพนักงานถูก Header/Sidebar ทับตัดหัว + แก้เซฟรูป PNG/WebP ใหม่ใน Studio 3D ไม่ได้ + ปรับจุดปุ่มบันทึกเป็นสถานะเตือนยังไม่ได้บันทึก]
 - **ต้นเหตุที่พบ**:
   1. **Studio 3D (`NumberStepper` & `WattagePickerBlock`)**: `<input type="number" value={safeVal} onChange={...}>` ใน [`RightInspectorPanel.jsx`](file:///D:/WebappDreame/Flower2U/studio3d/src/components/ui/RightInspectorPanel.jsx) เรียก `applyValue()` ซึ่ง clamp `Math.max(min, val)` ทันทีทุกคีย์สโตรก ทำให้เมื่อล้างช่องหรือพิมพ์ตัวเลขหลักแรกที่น้อยกว่า `min=5` (เช่น `1`, `2` สำหรับ `240`, `4` สำหรับ `400`) ค่าถูกดีดไป `5` ทันที และส่งผลกับตัวควบคุมตัวเลขอีก 27 จุด (รวมถึงเพี้ยนสัดส่วน/ชั้นเค้กเมื่อพิมพ์กลางคัน)

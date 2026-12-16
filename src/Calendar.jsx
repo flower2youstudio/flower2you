@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import HeaderFilterPortal from './components/common/HeaderFilterPortal';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { systemStatusTypes } from './constants/appConstants';
+import { searchProjectsAcrossAllDates } from './services/syncService';
 import {
   ChevronLeft,
   ChevronRight,
@@ -16,7 +17,9 @@ import {
   Phone,
   Table as TableIcon,
   CalendarDays,
-  LayoutList
+  LayoutList,
+  Search,
+  Loader2
 } from 'lucide-react';
 
 const colorPresets = [
@@ -29,13 +32,69 @@ const colorPresets = [
   { name: 'Rose', value: 'bg-rose-50 text-rose-700 border-rose-100', dot: 'bg-rose-500' },
 ];
 
+const getEventDateObj = (item) => {
+  const dateStr = item?.rawDeliveryStart || item?.rawDeliveryDateTime || item?.rawDateTime;
+  if (!dateStr) return null;
+  const d = new Date(dateStr);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+const formatThaiDateBE = (dateObj) => {
+  if (!dateObj) return '-';
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const yearBE = dateObj.getFullYear() + 543;
+  return `${day}/${month}/${yearBE}`;
+};
+
+const matchesCalendarSearch = (item, normalizedQuery) => {
+  if (!normalizedQuery) return true;
+  const hay = `${item?.id || ''} ${item?.name || ''} ${item?.artist || ''} ${item?.customer || ''} ${item?.recipient || ''} ${item?.category || ''} ${item?.location || ''} ${item?.note || ''}`.toLowerCase();
+  return hay.includes(normalizedQuery);
+};
+
 const Calendar = ({ activities = [], onEventClick, onDayClick, dealStatuses = [], transportStatuses = [], onMonthChange }) => {
   const isSmUp = useMediaQuery('(min-width: 640px)');
   const [viewDate, setViewDate] = useState(new Date());
   const [viewMode, setViewMode] = useState('month'); // 'month', 'week', 'day', 'list'
   const [searchQuery, setSearchQuery] = useState('');
+  const [remoteSearchMatches, setRemoteSearchMatches] = useState([]);
+  const [isSearchingRemote, setIsSearchingRemote] = useState(false);
   const [selectedDayDetails, setSelectedDayDetails] = useState(null); // Data for modal
   const [isDayModalClosing, setIsDayModalClosing] = useState(false); // [ADDED] State for modal closing animation
+
+  useEffect(() => {
+    const q = (searchQuery || '').trim();
+    if (!q) {
+      setRemoteSearchMatches([]);
+      setIsSearchingRemote(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsSearchingRemote(true);
+      try {
+        const matches = await searchProjectsAcrossAllDates(q, { includeDetails: false });
+        if (!cancelled) {
+          setRemoteSearchMatches(Array.isArray(matches) ? matches : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setRemoteSearchMatches([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsSearchingRemote(false);
+        }
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
   
   const onMonthChangeRef = useRef(onMonthChange);
   useEffect(() => {
@@ -89,21 +148,38 @@ const Calendar = ({ activities = [], onEventClick, onDayClick, dealStatuses = []
            dateObj.getFullYear() === today.getFullYear();
   };
 
+  const trimmedSearchQuery = (searchQuery || '').trim();
+
+  const effectiveActivities = useMemo(() => {
+    const base = Array.isArray(activities) ? activities : [];
+    if (!remoteSearchMatches.length) return base;
+    const seenIds = new Set();
+    const merged = [];
+    base.forEach((item) => {
+      if (!item) return;
+      if (item.id != null) seenIds.add(String(item.id));
+      merged.push(item);
+    });
+    remoteSearchMatches.forEach((item) => {
+      if (!item) return;
+      const key = item.id != null ? String(item.id) : null;
+      if (key && seenIds.has(key)) return;
+      if (key) seenIds.add(key);
+      merged.push(item);
+    });
+    return merged;
+  }, [activities, remoteSearchMatches]);
+
   // [OPTIMIZATION] Group events by day using rawDeliveryStart + Header Search
   const eventsMap = useMemo(() => {
     const map = {};
-    const q = searchQuery.trim().toLowerCase();
-    (activities || []).forEach(item => {
-        if (q) {
-          const hay = `${item.id || ''} ${item.name || ''} ${item.artist || ''} ${item.customer || ''} ${item.category || ''} ${item.location || ''}`.toLowerCase();
-          if (!hay.includes(q)) return;
-        }
+    const q = trimmedSearchQuery.toLowerCase();
+    effectiveActivities.forEach(item => {
+        if (!item) return;
+        if (q && !matchesCalendarSearch(item, q)) return;
         // Requirement 4: Use rawDeliveryStart (Delivery Start Date) -> fallback to rawDateTime
-        const dateStr = item.rawDeliveryStart || item.rawDeliveryDateTime || item.rawDateTime;
-        if(!dateStr) return;
-        
-        const d = new Date(dateStr);
-        if (isNaN(d.getTime())) return;
+        const d = getEventDateObj(item);
+        if (!d) return;
 
         // Key "YYYY-M-D"
         const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -114,14 +190,26 @@ const Calendar = ({ activities = [], onEventClick, onDayClick, dealStatuses = []
     // Sort by time within each day
     Object.keys(map).forEach(key => {
         map[key].sort((a, b) => {
-            const dateA = new Date(a.rawDeliveryStart || a.rawDateTime);
-            const dateB = new Date(b.rawDeliveryStart || b.rawDateTime);
-            return dateA - dateB;
+            const timeA = getEventDateObj(a)?.getTime() ?? 0;
+            const timeB = getEventDateObj(b)?.getTime() ?? 0;
+            return timeA - timeB;
         });
     });
     
     return map;
-  }, [activities, searchQuery]);
+  }, [effectiveActivities, trimmedSearchQuery]);
+
+  const crossMonthSearchResults = useMemo(() => {
+    if (!trimmedSearchQuery) return [];
+    const q = trimmedSearchQuery.toLowerCase();
+    return effectiveActivities
+      .filter((item) => item && matchesCalendarSearch(item, q))
+      .sort((a, b) => {
+        const timeA = getEventDateObj(a)?.getTime() ?? 0;
+        const timeB = getEventDateObj(b)?.getTime() ?? 0;
+        return timeB - timeA;
+      });
+  }, [effectiveActivities, trimmedSearchQuery]);
 
   const getEventsForDate = (dateObj) => {
     const key = `${dateObj.getFullYear()}-${dateObj.getMonth()}-${dateObj.getDate()}`;
@@ -678,6 +766,107 @@ const Calendar = ({ activities = [], onEventClick, onDayClick, dealStatuses = []
              </div>
           </div>
        </div>
+
+       {trimmedSearchQuery && (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden shrink-0">
+            <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0 mt-0.5">
+                  <Search className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-800 leading-snug">
+                    ผลการค้นหาข้ามทุกเดือน ({crossMonthSearchResults.length} รายการ)
+                  </h3>
+                  <p className="text-xs text-slate-500 leading-snug">
+                    แสดงรายการที่ตรงคำค้นจากทุกเดือน (ไม่จำกัดเดือนที่เปิดดู)
+                  </p>
+                </div>
+              </div>
+              {isSearchingRemote && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-full shrink-0">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  กำลังค้นหาจากทุกเดือน...
+                </span>
+              )}
+            </div>
+
+            {isSearchingRemote && crossMonthSearchResults.length === 0 ? (
+              <div className="px-4 py-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+                <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                <span>กำลังค้นหาจากทุกเดือน...</span>
+              </div>
+            ) : !isSearchingRemote && crossMonthSearchResults.length === 0 ? (
+              <div className="px-4 py-6 text-center text-xs font-medium text-slate-500">
+                ไม่พบรายการที่ตรงกับคำค้นหาในทุกเดือน
+              </div>
+            ) : (
+              <div className="max-h-64 overflow-y-auto custom-scrollbar divide-y divide-slate-100">
+                {crossMonthSearchResults.map((item, idx) => {
+                  const eventDate = getEventDateObj(item);
+                  const formattedDate = formatThaiDateBE(eventDate);
+                  const statusInfo = resolveStatus(item.dealStatus, dealStatuses);
+                  return (
+                    <div
+                      key={item.id ?? `${item.name || 'item'}-${idx}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onEventClick?.(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onEventClick?.(item);
+                        }
+                      }}
+                      className="px-4 py-2.5 hover:bg-indigo-50/40 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                        <span className="font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-lg text-xs whitespace-nowrap shrink-0">
+                          {item.id || '-'}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md whitespace-nowrap tabular-nums shrink-0">
+                          {formattedDate}
+                        </span>
+                        <div className="min-w-0 flex-1 basis-full sm:basis-auto">
+                          <p className="text-sm font-bold text-slate-800 truncate">
+                            {item.name || '-'}
+                          </p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {item.artist ? (
+                              <>
+                                <span className="font-medium text-indigo-600">{item.artist}</span>
+                                {item.customer ? ` • ${item.customer}` : ''}
+                              </>
+                            ) : (
+                              item.customer || '-'
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full border whitespace-nowrap ${statusInfo.color}`}>
+                          {statusInfo.label}
+                        </span>
+                        {eventDate && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setViewDate(new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate()));
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-100 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer"
+                          >
+                            ไปเดือนนี้
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+       )}
 
        {viewMode === 'month' && renderMonthView()}
        {viewMode === 'week' && renderWeekView()}

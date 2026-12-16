@@ -62,6 +62,8 @@ export const PROJECT_DETAIL_COLUMNS = [
   'updated_at'
 ].join(',');
 
+export const PROJECT_SLIPS_COLUMNS = 'id,slips,updated_at';
+
 export const QUOTATION_LEGACY_COLUMNS = 'id,project_id,category,detail,quantity,unit_price,price,item_date';
 export const QUOTATION_COLUMNS = 'id,project_id,category,detail,quantity,unit_price,price,item_date,is_voided';
 export const SUPPORT_COLUMNS = 'id,project_id,denomination,quantity,price,item_date';
@@ -337,6 +339,10 @@ export function transformSupabaseProjectToUi(row, childItems = {}, existing = {}
     : (row.primary_image_url ? [row.primary_image_url] : []);
 
   const slips = Array.isArray(row.slips) ? row.slips : [];
+  const resolvedSlips = row.slips === undefined ? (existing.slips || slips) : slips;
+  const resolvedSlipsHydratedAt = row.slips !== undefined
+    ? (row.updated_at || existing?.updated_at || new Date().toISOString())
+    : (existing?.slipsHydratedAt || null);
   const resolvedImages = row.images === undefined ? (existing.images || images) : images;
   const resolvedImage = row.primary_image_url !== undefined
     ? (row.primary_image_url || resolvedImages[0] || null)
@@ -395,7 +401,8 @@ export function transformSupabaseProjectToUi(row, childItems = {}, existing = {}
     mapLink: row.map_link || '',
     image: resolvedImage,
     images: resolvedImages,
-    slips: row.slips === undefined ? (existing.slips || slips) : slips,
+    slips: resolvedSlips,
+    slipsHydratedAt: resolvedSlipsHydratedAt,
     quotationItems: childItems.quotationItems === undefined
       ? (invalidateStaleChildren ? [] : (existing.quotationItems || quotationItems))
       : quotationItems,
@@ -612,6 +619,9 @@ const SUMMARY_STATS_TTL_MS = 5 * 60 * 1000;
 const inFlightProjectLoads = new Map();
 const recentProjectLoads = new Map();
 const recentlySavedProjectMap = new Map();
+const projectSlipsCache = new Map();
+const inFlightSlipsFetches = new Map();
+const remoteProjectSearchCache = new Map();
 let summaryStatsMemCache = { data: null, fetchedAt: 0 };
 let projectLoadEpoch = 0;
 
@@ -619,6 +629,9 @@ export function resetProjectLoadCache() {
   projectLoadEpoch++;
   inFlightProjectLoads.clear();
   recentProjectLoads.clear();
+  projectSlipsCache.clear();
+  inFlightSlipsFetches.clear();
+  remoteProjectSearchCache.clear();
   summaryStatsMemCache = { data: null, fetchedAt: 0 };
 }
 
@@ -835,6 +848,8 @@ export async function saveProjectSync(activityData) {
   resetProjectLoadCache();
   const localRecord = {
     ...validated,
+    slips: projectRow.slips,
+    slipsHydratedAt: expectedUpdatedAt || new Date().toISOString(),
     wage: projectRow.wage,
     totalRevenue: projectRow.total_revenue,
     totalExpenses: projectRow.total_expenses,
@@ -2201,6 +2216,9 @@ export async function fetchProjectDetailOnDemand(projectId) {
       image: nextImage,
       images: nextImages,
       slips: nextSlips,
+      slipsHydratedAt: hasDetailRow && !detailRes.error
+        ? (data.updated_at || existing?.updated_at || new Date().toISOString())
+        : (existing?.slipsHydratedAt || null),
       customerInfo: {
         ...(existing?.customerInfo || {}),
         phone: resolveCustomerField(data.customer_phone, existing?.customerInfo?.phone),
@@ -2217,10 +2235,267 @@ export async function fetchProjectDetailOnDemand(projectId) {
     };
 
     await db.projects.put(merged);
+    if (hasDetailRow && !detailRes.error) {
+      projectSlipsCache.set(projectId, {
+        slips: nextSlips,
+        updatedAt: data.updated_at || existing?.updated_at || ''
+      });
+    }
     return merged;
   } catch (err) {
     console.warn('Fetch on-demand detail notice:', err);
     return null;
+  }
+}
+
+// 11.5 ดึงเฉพาะคอลัมน์สลิปแบบรวมกลุ่ม (Zero-Egress Batch) สำหรับหน้าการเงิน / ตารางสลิป
+export function isProjectSlipsHydrated(project) {
+  if (!project || !project.slipsHydratedAt) return false;
+  if (!project.updated_at) return true;
+  return project.slipsHydratedAt === project.updated_at;
+}
+
+export async function fetchProjectSlipsBatch(projectsOrIds = [], { force = false } = {}) {
+  if (!Array.isArray(projectsOrIds) || projectsOrIds.length === 0) return {};
+
+  const normalized = [];
+  const seen = new Set();
+  for (const item of projectsOrIds) {
+    const id = typeof item === 'string' ? item.trim() : String(item?.id || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (typeof item === 'string') {
+      normalized.push({ id, updated_at: '', slips: undefined, slipsHydratedAt: null });
+    } else {
+      normalized.push({
+        id,
+        updated_at: String(item.updated_at || ''),
+        slips: Array.isArray(item.slips) ? item.slips : undefined,
+        slipsHydratedAt: item.slipsHydratedAt || null
+      });
+    }
+  }
+  if (normalized.length === 0) return {};
+
+  const result = {};
+  const needDbCheck = [];
+
+  for (const proj of normalized) {
+    if (!force && isProjectSlipsHydrated(proj) && Array.isArray(proj.slips)) {
+      result[proj.id] = { slips: proj.slips, updatedAt: proj.updated_at || '' };
+      projectSlipsCache.set(proj.id, result[proj.id]);
+      continue;
+    }
+    const memCached = !force ? projectSlipsCache.get(proj.id) : null;
+    if (memCached && (!proj.updated_at || memCached.updatedAt === proj.updated_at)) {
+      result[proj.id] = memCached;
+      continue;
+    }
+    needDbCheck.push(proj);
+  }
+
+  const needRemote = [];
+  const localById = new Map();
+  if (needDbCheck.length > 0) {
+    try {
+      const localRows = await db.projects.bulkGet(needDbCheck.map((p) => p.id));
+      needDbCheck.forEach((proj, idx) => {
+        const localRow = localRows?.[idx] || null;
+        if (localRow) localById.set(proj.id, localRow);
+        const targetUpdatedAt = proj.updated_at || localRow?.updated_at || '';
+        const localFresh =
+          !force &&
+          localRow &&
+          localRow.slipsHydratedAt &&
+          (!targetUpdatedAt || localRow.slipsHydratedAt === targetUpdatedAt);
+        if (localFresh) {
+          const entry = {
+            slips: Array.isArray(localRow.slips) ? localRow.slips : [],
+            updatedAt: targetUpdatedAt
+          };
+          result[proj.id] = entry;
+          projectSlipsCache.set(proj.id, entry);
+        } else {
+          needRemote.push(proj);
+        }
+      });
+    } catch {
+      needRemote.push(...needDbCheck);
+    }
+  }
+
+  if (needRemote.length === 0) return result;
+
+  const client = getActiveClient();
+  const epoch = projectLoadEpoch;
+  const toQuery = [];
+  const waitingPromises = [];
+
+  for (const proj of needRemote) {
+    const existingFlight = !force ? inFlightSlipsFetches.get(proj.id) : null;
+    if (existingFlight) {
+      waitingPromises.push(
+        existingFlight.then((entry) => {
+          if (entry) result[proj.id] = entry;
+        })
+      );
+    } else {
+      toQuery.push(proj);
+    }
+  }
+
+  if (toQuery.length > 0) {
+    const CHUNK_SIZE = 150;
+    const chunkPromise = (async () => {
+      const fetchedById = new Map();
+      const dbUpdates = [];
+      for (let i = 0; i < toQuery.length; i += CHUNK_SIZE) {
+        const chunk = toQuery.slice(i, i + CHUNK_SIZE);
+        const ids = chunk.map((p) => p.id);
+        const { data, error } = await client
+          .from('projects')
+          .select(PROJECT_SLIPS_COLUMNS)
+          .in('id', ids);
+        if (error) throw error;
+        const rowsById = new Map((data || []).map((r) => [r.id, r]));
+        for (const proj of chunk) {
+          const row = rowsById.get(proj.id);
+          const slips = Array.isArray(row?.slips) ? row.slips : [];
+          const updatedAt = String(row?.updated_at || proj.updated_at || '');
+          const entry = { slips, updatedAt };
+          fetchedById.set(proj.id, entry);
+          if (epoch === projectLoadEpoch) {
+            projectSlipsCache.set(proj.id, entry);
+          }
+          const localRow = localById.get(proj.id);
+          if (localRow) {
+            dbUpdates.push({
+              ...localRow,
+              slips,
+              slipsHydratedAt: updatedAt || new Date().toISOString(),
+              ...(row?.updated_at ? { updated_at: row.updated_at } : {})
+            });
+          }
+        }
+      }
+      if (dbUpdates.length > 0 && epoch === projectLoadEpoch) {
+        await db.projects.bulkPut(dbUpdates).catch(() => {});
+      }
+      return fetchedById;
+    })();
+
+    toQuery.forEach((proj) => {
+      const perIdPromise = chunkPromise
+        .then((map) => map.get(proj.id) || { slips: [], updatedAt: proj.updated_at || '' })
+        .catch(() => null)
+        .finally(() => {
+          if (inFlightSlipsFetches.get(proj.id) === perIdPromise) {
+            inFlightSlipsFetches.delete(proj.id);
+          }
+        });
+      inFlightSlipsFetches.set(proj.id, perIdPromise);
+      waitingPromises.push(
+        perIdPromise.then((entry) => {
+          if (entry) result[proj.id] = entry;
+        })
+      );
+    });
+  }
+
+  await Promise.allSettled(waitingPromises);
+  return result;
+}
+
+export function sanitizeSearchTermForPostgrest(raw) {
+  return String(raw ?? '')
+    .trim()
+    .replace(/[,()*%\\]/g, '')
+    .trim();
+}
+
+export async function searchProjectsAcrossAllDates(rawQuery, { includeDetails = false, limit = 80 } = {}) {
+  const safe = sanitizeSearchTermForPostgrest(rawQuery);
+  if (!safe) return [];
+
+  const cacheKey = `${includeDetails ? 'detail' : 'list'}:${safe.toLowerCase()}`;
+  const cached = remoteProjectSearchCache.get(cacheKey);
+  if (cached && (Date.now() - cached.fetchedAt) < PROJECT_LOAD_TTL_MS) {
+    return cached.data;
+  }
+
+  const client = getActiveClient();
+  if (!client) return [];
+  const epoch = projectLoadEpoch;
+
+  try {
+    const pattern = `%${safe}%`;
+    const orExpr = [
+      `id.ilike.${pattern}`,
+      `name.ilike.${pattern}`,
+      `artist_name.ilike.${pattern}`,
+      `customer_name.ilike.${pattern}`,
+      `recipient_name.ilike.${pattern}`,
+      `location_name.ilike.${pattern}`,
+      `note.ilike.${pattern}`
+    ].join(',');
+
+    const { data, error } = await client
+      .from('projects')
+      .select(PROJECT_LIST_COLUMNS)
+      .or(orExpr)
+      .order('project_datetime', { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      console.warn('Cross-month search warning:', error);
+      return [];
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    if (rows.length === 0) {
+      if (epoch === projectLoadEpoch) {
+        remoteProjectSearchCache.set(cacheKey, { data: [], fetchedAt: Date.now() });
+      }
+      return [];
+    }
+
+    let existingRows = [];
+    try {
+      existingRows = await db.projects.bulkGet(rows.map((r) => r.id));
+    } catch {
+      existingRows = [];
+    }
+
+    let childData = null;
+    if (includeDetails) {
+      childData = await fetchChildItemsForProjects(client, rows);
+    }
+
+    const transformed = rows
+      .map((row, index) => transformSupabaseProjectToUi(
+        row,
+        childData
+          ? {
+              quotationItems: childData.qMap.get(row.id) || [],
+              customerSupport: childData.csMap.get(row.id) || [],
+              expenses: childData.exMap.get(row.id) || []
+            }
+          : {},
+        existingRows?.[index] || {}
+      ))
+      .filter(Boolean);
+
+    if (epoch === projectLoadEpoch) {
+      if (transformed.length > 0) {
+        await db.projects.bulkPut(transformed).catch(() => {});
+      }
+      remoteProjectSearchCache.set(cacheKey, { data: transformed, fetchedAt: Date.now() });
+    }
+
+    return transformed;
+  } catch (err) {
+    console.warn('Cross-month search warning:', err);
+    return [];
   }
 }
 

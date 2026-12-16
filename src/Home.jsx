@@ -8,6 +8,7 @@ import {
   Wallet,
   CheckCircle2,
   Clock,
+  XCircle,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
@@ -225,8 +226,18 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
     return Number(todayRecord.work_hours) || computeWorkHours(todayRecord.clock_in, todayRecord.clock_out);
   }, [todayRecord]);
 
+  const todayStatus = todayRecord?.status || '';
+  const isTodayPending = todayStatus === 'pending';
+  const isTodayRejected = todayStatus === 'rejected';
+  const isTodayLeaveOrAbsent = todayStatus === 'leave' || todayStatus === 'absent';
+  const isTodayApproved = ['present', 'late', 'half_day'].includes(todayStatus);
+  const isTodayApprovedWorking = isTodayApproved && Boolean(todayRecord?.clock_in) && !todayRecord?.clock_out;
+  const isTodayDone = isTodayApproved && Boolean(todayRecord?.clock_in && todayRecord?.clock_out);
+  const canSelfClockIn =
+    !todayRecord || (!isTodayPending && !isTodayRejected && !isTodayLeaveOrAbsent && !todayRecord.clock_in);
+
   const handleClockIn = async () => {
-    if (!myStaffId || clockBusy) return;
+    if (!myStaffId || !canSelfClockIn || clockBusy) return;
     setClockBusy(true);
     try {
       const nowTime = getCurrentTimeHHMM();
@@ -235,9 +246,9 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
         staffName: displayName,
         workDate: todayStr,
         clockIn: nowTime,
-        status: 'present'
+        status: 'pending'
       });
-      setToast({ type: 'success', message: `ลงเวลาเข้างาน ${nowTime} น. เรียบร้อย` });
+      setToast({ type: 'success', message: `ส่งคำขอเข้างาน ${nowTime} น. แล้ว (รอยืนยันจากหัวหน้า)` });
     } catch (err) {
       setToast({
         type: 'error',
@@ -249,7 +260,7 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
   };
 
   const handleClockOut = async () => {
-    if (!myStaffId || !todayRecord || clockBusy) return;
+    if (!myStaffId || !todayRecord || !isTodayApprovedWorking || clockBusy) return;
     setClockBusy(true);
     try {
       const nowTime = getCurrentTimeHHMM();
@@ -347,13 +358,54 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
       ? createPortal(
           <div className="hidden lg:inline-flex items-center gap-2.5">
             <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-              {!todayRecord?.clock_in
-                ? 'วันนี้ · ยังไม่ลงเวลา'
-                : !todayRecord?.clock_out
+              {isTodayPending
+                ? `แจ้งเข้างาน ${todayRecord.clock_in || ''} น.`
+                : isTodayRejected
+                ? 'เข้างานถูกปฏิเสธ'
+                : isTodayLeaveOrAbsent
+                ? 'วันนี้'
+                : isTodayApprovedWorking
                 ? `เข้างาน ${todayRecord.clock_in} น.`
-                : `ครบแล้ว ${todayHours.toFixed(1)} ชม.`}
+                : isTodayDone
+                ? `ครบแล้ว ${todayHours.toFixed(1)} ชม.`
+                : 'วันนี้ · ยังไม่ลงเวลา'}
             </span>
-            {!todayRecord?.clock_in ? (
+            {isTodayPending ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/90 text-amber-700 text-xs font-bold whitespace-nowrap">
+                <Clock className="w-3.5 h-3.5" />
+                <span>รอยืนยัน</span>
+              </span>
+            ) : isTodayRejected ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200/90 text-rose-700 text-xs font-bold whitespace-nowrap">
+                <XCircle className="w-3.5 h-3.5" />
+                <span>ถูกปฏิเสธ</span>
+              </span>
+            ) : isTodayLeaveOrAbsent ? (
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap ${
+                  todayStatus === 'leave'
+                    ? 'bg-indigo-50 border-indigo-200/80 text-indigo-700'
+                    : 'bg-rose-50 border-rose-200/80 text-rose-700'
+                }`}
+              >
+                <span>{todayStatus === 'leave' ? 'ลางาน' : 'ขาดงาน'}</span>
+              </span>
+            ) : isTodayApprovedWorking ? (
+              <button
+                type="button"
+                onClick={handleClockOut}
+                disabled={clockBusy || !myStaffId}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm shadow-rose-600/20 transition active:scale-95 disabled:opacity-50 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{clockBusy ? 'กำลังบันทึก...' : 'กดออกงาน'}</span>
+              </button>
+            ) : isTodayDone ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold whitespace-nowrap">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>ลงเวลาครบแล้ว</span>
+              </span>
+            ) : canSelfClockIn ? (
               <button
                 type="button"
                 onClick={handleClockIn}
@@ -363,22 +415,7 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                 <LogIn className="w-3.5 h-3.5" />
                 <span>{clockBusy ? 'กำลังบันทึก...' : 'กดเข้างาน'}</span>
               </button>
-            ) : !todayRecord?.clock_out ? (
-              <button
-                type="button"
-                onClick={handleClockOut}
-                disabled={clockBusy || !myStaffId}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shadow-indigo-600/20 transition active:scale-95 disabled:opacity-50 whitespace-nowrap"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{clockBusy ? 'กำลังบันทึก...' : 'กดออกงาน'}</span>
-              </button>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold whitespace-nowrap">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>ลงเวลาครบแล้ว</span>
-              </span>
-            )}
+            ) : null}
           </div>,
           headerSlotEl
         )
@@ -589,10 +626,14 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
           <div className="flex items-center gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                todayRecord?.clock_in && todayRecord?.clock_out
-                  ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
-                  : todayRecord?.clock_in
+                isTodayPending
+                  ? 'bg-amber-50 text-amber-600 border border-amber-200/80'
+                  : isTodayRejected || todayStatus === 'absent'
+                  ? 'bg-rose-50 text-rose-600 border border-rose-200/80'
+                  : todayStatus === 'leave' || isTodayApprovedWorking
                   ? 'bg-indigo-50 text-indigo-600 border border-indigo-100'
+                  : isTodayDone
+                  ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
                   : 'bg-slate-100 text-slate-500 border border-slate-200/70'
               }`}
             >
@@ -603,17 +644,59 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                 {formatThaiDate(todayStr, 'full')}
               </p>
               <p className="text-sm font-bold text-slate-800 truncate">
-                {!todayRecord?.clock_in
-                  ? 'ยังไม่ลงเวลาเข้างาน'
-                  : !todayRecord?.clock_out
+                {isTodayPending
+                  ? `แจ้งเข้างาน ${todayRecord.clock_in || ''} น. · รอหัวหน้ายืนยัน`
+                  : isTodayRejected
+                  ? 'คำขอเข้างานถูกปฏิเสธ'
+                  : isTodayLeaveOrAbsent
+                  ? todayStatus === 'leave'
+                    ? 'บันทึกสถานะลางาน'
+                    : 'บันทึกสถานะขาดงาน'
+                  : isTodayApprovedWorking
                   ? `เข้างานแล้ว ${todayRecord.clock_in} น.`
-                  : `${todayRecord.clock_in} – ${todayRecord.clock_out} น. · ${todayHours.toFixed(1)} ชม.`}
+                  : isTodayDone
+                  ? `${todayRecord.clock_in} – ${todayRecord.clock_out} น. · ${todayHours.toFixed(1)} ชม.`
+                  : 'ยังไม่ลงเวลาเข้างาน'}
               </p>
             </div>
           </div>
 
           <div className="shrink-0">
-            {!todayRecord?.clock_in ? (
+            {isTodayPending ? (
+              <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/90 text-amber-700 text-xs font-bold whitespace-nowrap">
+                <Clock className="w-3.5 h-3.5" />
+                <span>รอยืนยัน</span>
+              </span>
+            ) : isTodayRejected ? (
+              <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200/90 text-rose-700 text-xs font-bold whitespace-nowrap">
+                <XCircle className="w-3.5 h-3.5" />
+                <span>ถูกปฏิเสธ</span>
+              </span>
+            ) : isTodayLeaveOrAbsent ? (
+              <span
+                className={`inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap ${
+                  todayStatus === 'leave'
+                    ? 'bg-indigo-50 border-indigo-200/80 text-indigo-700'
+                    : 'bg-rose-50 border-rose-200/80 text-rose-700'
+                }`}
+              >
+                <span>{todayStatus === 'leave' ? 'ลางาน' : 'ขาดงาน'}</span>
+              </span>
+            ) : isTodayApprovedWorking ? (
+              <button
+                type="button"
+                onClick={handleClockOut}
+                disabled={clockBusy || !myStaffId}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm shadow-rose-600/20 transition active:scale-95 disabled:opacity-50 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{clockBusy ? 'บันทึก...' : 'ออกงาน'}</span>
+              </button>
+            ) : isTodayDone ? (
+              <div className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold whitespace-nowrap">
+                <span>ครบแล้ว ✓</span>
+              </div>
+            ) : canSelfClockIn ? (
               <button
                 type="button"
                 onClick={handleClockIn}
@@ -623,21 +706,7 @@ const Home = ({ userProfile = null, activities = [], shopInfo = {}, isActive = t
                 <LogIn className="w-3.5 h-3.5" />
                 <span>{clockBusy ? 'บันทึก...' : 'เข้างาน'}</span>
               </button>
-            ) : !todayRecord?.clock_out ? (
-              <button
-                type="button"
-                onClick={handleClockOut}
-                disabled={clockBusy || !myStaffId}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shadow-indigo-600/20 transition active:scale-95 disabled:opacity-50 whitespace-nowrap"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{clockBusy ? 'บันทึก...' : 'ออกงาน'}</span>
-              </button>
-            ) : (
-              <div className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold whitespace-nowrap">
-                <span>ครบแล้ว ✓</span>
-              </div>
-            )}
+            ) : null}
           </div>
         </section>
 

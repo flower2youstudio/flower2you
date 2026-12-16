@@ -4,40 +4,62 @@ import { Image as ImageIcon, ZoomIn, ZoomOut, RotateCcw, X, ChevronLeft, Chevron
 import { processImageUrl } from '../../utils/formatters';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
-const ImageViewer = ({ src, images, initialIndex = 0, title, onClose }) => {
-  // Support both array of images and single src, plus object src if passed
-  const resolvedImages = useMemo(() => {
-    let list = [];
-    if (Array.isArray(images) && images.length > 0) {
-      list = images;
-    } else if (typeof src === 'object' && src !== null) {
-      if (Array.isArray(src.images) && src.images.length > 0) {
-        list = src.images;
-      } else if (src.url || src.src) {
-        list = [src.url || src.src];
-      }
-    } else if (typeof src === 'string' && src) {
-      list = [src];
+function resolveImageViewerInput({ src, images, initialIndex, title, resolveUrl = processImageUrl } = {}) {
+  let list = [];
+  if (Array.isArray(images) && images.length > 0) {
+    list = images;
+  } else if (typeof src === 'object' && src !== null) {
+    if (Array.isArray(src.images) && src.images.length > 0) {
+      list = src.images;
+    } else if (src.localPreview || src.url || src.src) {
+      list = [src.localPreview || src.url || src.src];
     }
-    return list
-      .map(item => {
-        const raw = typeof item === 'object' && item !== null ? (item.url || item.src) : item;
-        return processImageUrl(raw);
-      })
-      .filter(Boolean);
-  }, [images, src]);
+  } else if (typeof src === 'string' && src) {
+    list = [src];
+  }
 
-  const resolvedInitialIndex = useMemo(() => {
-    if (typeof initialIndex === 'number' && initialIndex >= 0) return initialIndex;
-    if (typeof src === 'object' && typeof src?.initialIndex === 'number') return src.initialIndex;
-    return 0;
-  }, [initialIndex, src]);
+  const entries = list
+    .map((item, origIdx) => {
+      const raw = typeof item === 'object' && item !== null ? (item.localPreview || item.url || item.src) : item;
+      return { url: resolveUrl(raw), origIdx };
+    })
+    .filter((entry) => Boolean(entry.url));
 
-  const resolvedTitle = useMemo(() => {
-    if (title) return title;
-    if (typeof src === 'object' && src?.title) return src.title;
-    return 'Preview';
-  }, [title, src]);
+  const resolvedImages = entries.map((e) => e.url);
+
+  let requestedIndex = 0;
+  if (typeof initialIndex === 'number' && Number.isFinite(initialIndex) && initialIndex >= 0) {
+    requestedIndex = initialIndex;
+  } else if (
+    typeof src === 'object' &&
+    src !== null &&
+    typeof src.initialIndex === 'number' &&
+    Number.isFinite(src.initialIndex) &&
+    src.initialIndex >= 0
+  ) {
+    requestedIndex = src.initialIndex;
+  }
+
+  let resolvedInitialIndex = 0;
+  if (entries.length > 0) {
+    const matchedPos = entries.findIndex((e) => e.origIdx === requestedIndex);
+    resolvedInitialIndex =
+      matchedPos !== -1
+        ? matchedPos
+        : Math.min(Math.max(Math.trunc(requestedIndex), 0), entries.length - 1);
+  }
+
+  const resolvedTitle = title || (typeof src === 'object' && src?.title) || 'Preview';
+
+  return { resolvedImages, resolvedInitialIndex, resolvedTitle };
+}
+
+const ImageViewer = ({ src, images, initialIndex, title, onClose }) => {
+  // Support both array of images and single src, plus object src if passed
+  const { resolvedImages, resolvedInitialIndex, resolvedTitle } = useMemo(
+    () => resolveImageViewerInput({ src, images, initialIndex, title }),
+    [src, images, initialIndex, title]
+  );
 
   const total = resolvedImages.length;
   const [currentIndex, setCurrentIndex] = useState(() => {
@@ -73,15 +95,29 @@ const ImageViewer = ({ src, images, initialIndex = 0, title, onClose }) => {
 
   useFocusTrap(viewerRef, canUseFocusTrap, handleEscapeClose);
 
-  // Sync initialIndex if prop changes
-  useEffect(() => {
+  const syncKey = `${resolvedInitialIndex}:${total}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  const [prevScale, setPrevScale] = useState(scale);
+
+  // Sync currentIndex if resolvedInitialIndex or total changes
+  if (prevSyncKey !== syncKey) {
+    setPrevSyncKey(syncKey);
     if (resolvedInitialIndex >= 0 && resolvedInitialIndex < total) {
       setCurrentIndex(resolvedInitialIndex);
       setScale(1);
+      setPrevScale(1);
       setPosition({ x: 0, y: 0 });
       setSwipeOffset(0);
     }
-  }, [resolvedInitialIndex, total]);
+  }
+
+  // Reset position when scale returns to 1
+  if (prevScale !== scale) {
+    setPrevScale(scale);
+    if (scale === 1) {
+      setPosition({ x: 0, y: 0 });
+    }
+  }
 
   // Navigate functions
   const handlePrev = useCallback(() => {
@@ -146,11 +182,6 @@ const ImageViewer = ({ src, images, initialIndex = 0, title, onClose }) => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handlePrev, handleNext, onClose]);
-
-  // Reset position when scale returns to 1
-  useEffect(() => {
-    if (scale === 1) setPosition({ x: 0, y: 0 });
-  }, [scale]);
 
   // Double tap to zoom / reset (only on stationary taps)
   const handleDoubleTap = (dx = 0, dy = 0) => {
@@ -312,7 +343,7 @@ const ImageViewer = ({ src, images, initialIndex = 0, title, onClose }) => {
       ref={viewerRef}
       role="dialog"
       aria-modal="true"
-      aria-label={title || 'ดูรูปภาพขยาย'}
+      aria-label={resolvedTitle || 'ดูรูปภาพขยาย'}
       tabIndex={-1}
       className="fixed inset-0 z-[9999] bg-black/95 select-none flex flex-col animate-in fade-in duration-200 outline-none"
     >

@@ -16,7 +16,9 @@ import {
   Users,
   Plus,
   Loader2,
-  Timer
+  Timer,
+  ArrowUpDown,
+  Filter
 } from 'lucide-react';
 import {
   loadAttendanceLocalFirst,
@@ -42,17 +44,42 @@ import { formatDate, processImageUrl } from '../../utils/formatters';
 import { sanitizeUserError } from '../../utils/sanitizeUserError';
 
 const ATTENDANCE_STATUS_OPTIONS = [
+  { value: 'pending', label: 'รอยืนยัน', color: 'bg-amber-50 text-amber-700 border-amber-200' },
   { value: 'present', label: 'มาทำงาน', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   { value: 'late', label: 'มาสาย', color: 'bg-amber-50 text-amber-700 border-amber-200' },
   { value: 'half_day', label: 'ครึ่งวัน', color: 'bg-sky-50 text-sky-700 border-sky-200' },
   { value: 'leave', label: 'ลางาน', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  { value: 'absent', label: 'ขาดงาน', color: 'bg-rose-50 text-rose-700 border-rose-200' }
+  { value: 'absent', label: 'ขาดงาน', color: 'bg-rose-50 text-rose-700 border-rose-200' },
+  { value: 'rejected', label: 'ปฏิเสธ', color: 'bg-rose-50 text-rose-700 border-rose-200' }
 ];
 
 const STATUS_MAP = ATTENDANCE_STATUS_OPTIONS.reduce((acc, opt) => {
   acc[opt.value] = opt;
   return acc;
 }, {});
+
+const BOARD_FILTER_OPTIONS = [
+  { key: 'all', label: 'ทั้งหมด' },
+  { key: 'pending', label: 'รอยืนยัน' },
+  { key: 'waiting_checkin', label: 'รอเข้างาน' },
+  { key: 'present', label: 'มาทำงาน' },
+  { key: 'late', label: 'มาสาย' },
+  { key: 'half_day', label: 'ครึ่งวัน' },
+  { key: 'leave', label: 'ลางาน' },
+  { key: 'absent', label: 'ขาดงาน' },
+  { key: 'rejected', label: 'ปฏิเสธ' }
+];
+
+const BOARD_SORT_OPTIONS = [
+  { value: 'pending_first', label: 'รอยืนยันขึ้นก่อน', color: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { value: 'status_order', label: 'เรียงตามสถานะ', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  { value: 'clock_in_asc', label: 'เวลาเข้างาน (เช้าสุดก่อน)', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { value: 'name_asc', label: 'ชื่อพนักงาน (ก–ฮ)', color: 'bg-slate-50 text-slate-700 border-slate-200' }
+];
+
+function getStaffBoardStatusKey(rec) {
+  return !rec ? 'waiting_checkin' : (rec.status || 'present');
+}
 
 const CLOCK_IN_PRESETS = ['09:00', '10:00'];
 const CLOCK_OUT_PRESETS = ['18:00', '19:00'];
@@ -121,12 +148,9 @@ function isStaffSuspended(staff) {
 
 function MiniAvatar({ staff }) {
   const src = processImageUrl(staff?.avatar_url || staff?.profile_image_url || staff?.image || '');
-  const [err, setErr] = useState(false);
+  const [failedSrc, setFailedSrc] = useState('');
+  const err = Boolean(src) && failedSrc === src;
   const initial = (staff?.nickname || staff?.name || staff?.username || 'U').charAt(0).toUpperCase();
-
-  useEffect(() => {
-    setErr(false);
-  }, [src]);
 
   return (
     <div className="w-10 h-10 rounded-full bg-slate-900 text-white font-bold text-sm flex items-center justify-center shrink-0 overflow-hidden ring-2 ring-slate-100 shadow-sm">
@@ -138,7 +162,7 @@ function MiniAvatar({ staff }) {
           decoding="async"
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover"
-          onError={() => setErr(true)}
+          onError={() => setFailedSrc(src)}
         />
       ) : (
         <span>{initial}</span>
@@ -158,8 +182,14 @@ export default function StaffAttendanceTab({
   const [busyStaffId, setBusyStaffId] = useState(null);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
 
+  // Section A board date, filter & sort
+  const [selectedBoardDate, setSelectedBoardDate] = useState(() => getTodayDateStr());
+  const [boardStatusFilter, setBoardStatusFilter] = useState('all');
+  const [boardSortBy, setBoardSortBy] = useState('pending_first');
+
   // History filters
   const [staffFilter, setStaffFilter] = useState('all');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
   const [periodMode, setPeriodMode] = useState('this_month'); // 'today' | 'this_month' | 'custom' | 'all'
   const [customStart, setCustomStart] = useState(() => getMonthBoundsDateStr(getCurrentYearMonthStr()).startDate);
   const [customEnd, setCustomEnd] = useState(() => getTodayDateStr());
@@ -260,10 +290,16 @@ export default function StaffAttendanceTab({
         if (Array.isArray(updated)) setRecords(updated);
       }, attendanceScope);
       if (Array.isArray(rows)) setRecords(rows);
+      if (selectedBoardDate) {
+        const boardRows = await loadAttendanceLocalFirst((updated) => {
+          if (Array.isArray(updated)) setRecords(updated);
+        }, { workDate: selectedBoardDate });
+        if (Array.isArray(boardRows)) setRecords(boardRows);
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [attendanceScope]);
+  }, [attendanceScope, selectedBoardDate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -285,6 +321,20 @@ export default function StaffAttendanceTab({
       window.removeEventListener('f2u_attendance_updated', handleUpdated);
     };
   }, [attendanceScope, refreshAttendance]);
+
+  // Always ensure selectedBoardDate records are synced regardless of Section B period filter
+  useEffect(() => {
+    if (!selectedBoardDate) return undefined;
+    let cancelled = false;
+    loadAttendanceLocalFirst((updated) => {
+      if (!cancelled && Array.isArray(updated)) {
+        setRecords(updated);
+      }
+    }, { workDate: selectedBoardDate });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBoardDate]);
 
   // Escape key closes custom modals
   useEffect(() => {
@@ -321,25 +371,119 @@ export default function StaffAttendanceTab({
     return (staffList || []).filter((s) => !isStaffSuspended(s));
   }, [staffList]);
 
-  // Map today's records by staff_id
-  const todayRecordByStaff = useMemo(() => {
+  // Map selected board date records by staff_id
+  const boardRecordByStaff = useMemo(() => {
     const map = new Map();
     (records || []).forEach((rec) => {
-      if (String(rec.work_date || '').slice(0, 10) === todayStr) {
+      if (String(rec.work_date || '').slice(0, 10) === selectedBoardDate) {
         map.set(String(rec.staff_id), rec);
       }
     });
     return map;
-  }, [records, todayStr]);
+  }, [records, selectedBoardDate]);
 
-  const todayPresentCount = useMemo(() => {
+  const boardPresentCount = useMemo(() => {
     let count = 0;
     activeStaffList.forEach((s) => {
-      const rec = todayRecordByStaff.get(getStaffKey(s));
+      const rec = boardRecordByStaff.get(getStaffKey(s));
       if (rec && ['present', 'late', 'half_day'].includes(rec.status)) count += 1;
     });
     return count;
-  }, [activeStaffList, todayRecordByStaff]);
+  }, [activeStaffList, boardRecordByStaff]);
+
+  const boardPendingCount = useMemo(() => {
+    let count = 0;
+    activeStaffList.forEach((s) => {
+      const rec = boardRecordByStaff.get(getStaffKey(s));
+      if (rec && rec.status === 'pending') count += 1;
+    });
+    return count;
+  }, [activeStaffList, boardRecordByStaff]);
+
+  const boardStatusCounts = useMemo(() => {
+    const counts = {
+      all: activeStaffList.length,
+      pending: 0,
+      waiting_checkin: 0,
+      present: 0,
+      late: 0,
+      half_day: 0,
+      leave: 0,
+      absent: 0,
+      rejected: 0
+    };
+    activeStaffList.forEach((s) => {
+      const key = getStaffBoardStatusKey(boardRecordByStaff.get(getStaffKey(s)));
+      if (Object.prototype.hasOwnProperty.call(counts, key)) {
+        counts[key] += 1;
+      }
+    });
+    return counts;
+  }, [activeStaffList, boardRecordByStaff]);
+
+  const displayedBoardStaff = useMemo(() => {
+    const filtered = activeStaffList.filter((staff) => {
+      if (boardStatusFilter === 'all') return true;
+      const rec = boardRecordByStaff.get(getStaffKey(staff));
+      return getStaffBoardStatusKey(rec) === boardStatusFilter;
+    });
+
+    const getPendingFirstRank = (rec) => {
+      if (!rec) return 3;
+      const st = rec.status || 'present';
+      if (st === 'pending') return 0;
+      if (['present', 'late', 'half_day'].includes(st)) {
+        return rec.clock_out ? 2 : 1;
+      }
+      if (st === 'leave') return 4;
+      if (st === 'absent') return 5;
+      if (st === 'rejected') return 6;
+      return 7;
+    };
+
+    const STATUS_ORDER_RANK = {
+      waiting_checkin: 0,
+      pending: 1,
+      present: 2,
+      late: 3,
+      half_day: 4,
+      leave: 5,
+      absent: 6,
+      rejected: 7
+    };
+
+    return [...filtered].sort((a, b) => {
+      const recA = boardRecordByStaff.get(getStaffKey(a));
+      const recB = boardRecordByStaff.get(getStaffKey(b));
+      const nameA = getStaffDisplayName(a);
+      const nameB = getStaffDisplayName(b);
+
+      if (boardSortBy === 'name_asc') {
+        return nameA.localeCompare(nameB, 'th');
+      }
+
+      if (boardSortBy === 'clock_in_asc') {
+        const inA = recA?.clock_in ? padTimeHHMM(recA.clock_in) : '';
+        const inB = recB?.clock_in ? padTimeHHMM(recB.clock_in) : '';
+        if (inA && inB && inA !== inB) return inA.localeCompare(inB);
+        if (inA && !inB) return -1;
+        if (!inA && inB) return 1;
+        return nameA.localeCompare(nameB, 'th');
+      }
+
+      if (boardSortBy === 'status_order') {
+        const rA = STATUS_ORDER_RANK[getStaffBoardStatusKey(recA)] ?? 99;
+        const rB = STATUS_ORDER_RANK[getStaffBoardStatusKey(recB)] ?? 99;
+        if (rA !== rB) return rA - rB;
+        return nameA.localeCompare(nameB, 'th');
+      }
+
+      const rA = getPendingFirstRank(recA);
+      const rB = getPendingFirstRank(recB);
+      if (rA !== rB) return rA - rB;
+      return nameA.localeCompare(nameB, 'th');
+    });
+  }, [activeStaffList, boardRecordByStaff, boardStatusFilter, boardSortBy]);
 
   // Filter range for Section B
   const dateRange = useMemo(() => {
@@ -369,6 +513,9 @@ export default function StaffAttendanceTab({
         if (staffFilter !== 'all' && String(rec.staff_id) !== String(staffFilter)) {
           return false;
         }
+        if (historyStatusFilter !== 'all' && rec.status !== historyStatusFilter) {
+          return false;
+        }
         const day = String(rec.work_date || '').slice(0, 10);
         if (dateRange.start && day < dateRange.start) return false;
         if (dateRange.end && day > dateRange.end) return false;
@@ -380,7 +527,7 @@ export default function StaffAttendanceTab({
         if (dB !== dA) return dB.localeCompare(dA);
         return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
       });
-  }, [records, staffFilter, dateRange]);
+  }, [records, staffFilter, historyStatusFilter, dateRange]);
 
   const summaryKpi = useMemo(() => {
     let present = 0;
@@ -410,7 +557,7 @@ export default function StaffAttendanceTab({
   const handleQuickClockIn = async (staff) => {
     const sid = getStaffKey(staff);
     if (!sid || busyStaffId) return;
-    const existing = todayRecordByStaff.get(sid);
+    const existing = boardRecordByStaff.get(sid);
     const nowTime = getCurrentTimeHHMM();
     setBusyStaffId(sid);
     try {
@@ -418,7 +565,7 @@ export default function StaffAttendanceTab({
         id: existing?.id || null,
         staffId: sid,
         staffName: getStaffDisplayName(staff),
-        workDate: todayStr,
+        workDate: selectedBoardDate,
         clockIn: nowTime,
         clockOut: existing?.clock_out || '',
         status: 'present',
@@ -444,7 +591,7 @@ export default function StaffAttendanceTab({
         id: existing.id,
         staffId: sid,
         staffName: existing.staff_name_snapshot || getStaffDisplayName(staff),
-        workDate: existing.work_date || todayStr,
+        workDate: existing.work_date || selectedBoardDate,
         clockIn: existing.clock_in || '',
         clockOut: nowTime,
         status: existing.status || 'present',
@@ -460,7 +607,60 @@ export default function StaffAttendanceTab({
     }
   };
 
-  // Open Edit Modal from Today Card or History Row
+  // Approve pending clock-in request
+  const handleApproveClockIn = async (staff, existing) => {
+    const sid = getStaffKey(staff) || String(existing?.staff_id || '').trim();
+    if (!sid || !existing || busyStaffId) return;
+    const clockInTime = existing.clock_in || getCurrentTimeHHMM();
+    const displayLabel = staff?.nickname || existing.staff_name_snapshot || getStaffDisplayName(staff);
+    setBusyStaffId(sid);
+    try {
+      await upsertAttendanceRecord({
+        id: existing.id,
+        staffId: sid,
+        staffName: existing.staff_name_snapshot || getStaffDisplayName(staff),
+        workDate: existing.work_date || selectedBoardDate,
+        clockIn: clockInTime,
+        clockOut: existing.clock_out || '',
+        status: 'present',
+        note: existing.note || '',
+        payrollEntryId: existing.payroll_entry_id || null
+      });
+      showToast(`ยืนยันการเข้างาน ${displayLabel} เวลา ${clockInTime} น. เรียบร้อย`, 'success');
+    } catch (err) {
+      showToast(sanitizeUserError(err, 'ยืนยันการเข้างานไม่สำเร็จ'), 'error');
+    } finally {
+      setBusyStaffId(null);
+    }
+  };
+
+  // Reject pending clock-in request
+  const handleRejectClockIn = async (staff, existing) => {
+    const sid = getStaffKey(staff) || String(existing?.staff_id || '').trim();
+    if (!sid || !existing || busyStaffId) return;
+    const displayLabel = staff?.nickname || existing.staff_name_snapshot || getStaffDisplayName(staff);
+    setBusyStaffId(sid);
+    try {
+      await upsertAttendanceRecord({
+        id: existing.id,
+        staffId: sid,
+        staffName: existing.staff_name_snapshot || getStaffDisplayName(staff),
+        workDate: existing.work_date || selectedBoardDate,
+        clockIn: existing.clock_in || '',
+        clockOut: '',
+        status: 'rejected',
+        note: existing.note || '',
+        payrollEntryId: existing.payroll_entry_id || null
+      });
+      showToast(`ปฏิเสธการเข้างานของ ${displayLabel} เรียบร้อย`, 'success');
+    } catch (err) {
+      showToast(sanitizeUserError(err, 'ปฏิเสธการเข้างานไม่สำเร็จ'), 'error');
+    } finally {
+      setBusyStaffId(null);
+    }
+  };
+
+  // Open Edit Modal from Board Card or History Row
   const openEditModal = ({ staff = null, record = null, lockStaff = false }) => {
     const defaultStaffId = record?.staff_id
       ? String(record.staff_id)
@@ -470,7 +670,7 @@ export default function StaffAttendanceTab({
 
     resetAttForm({
       staffId: defaultStaffId,
-      workDate: record?.work_date ? String(record.work_date).slice(0, 10) : todayStr,
+      workDate: record?.work_date ? String(record.work_date).slice(0, 10) : selectedBoardDate,
       clockIn: record?.clock_in ? padTimeHHMM(record.clock_in) : '',
       clockOut: record?.clock_out ? padTimeHHMM(record.clock_out) : '',
       status: record?.status || 'present',
@@ -618,6 +818,13 @@ export default function StaffAttendanceTab({
     ];
   }, [staffList]);
 
+  const historyStatusOptions = useMemo(() => {
+    return [
+      { value: 'all', label: 'ทุกสถานะ', color: 'bg-slate-50 text-slate-700 border-slate-200' },
+      ...ATTENDANCE_STATUS_OPTIONS
+    ];
+  }, []);
+
   const modalStaffOptions = useMemo(() => {
     return (staffList || []).map((s) => ({
       value: getStaffKey(s),
@@ -632,7 +839,7 @@ export default function StaffAttendanceTab({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* SECTION A: Today's Quick Clock-In / Clock-Out Board */}
+      {/* SECTION A: Daily Quick Clock-In / Clock-Out Board */}
       <section className="bg-white rounded-3xl border border-slate-100 shadow-sm p-4 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-3">
@@ -642,14 +849,34 @@ export default function StaffAttendanceTab({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-                  ลงเวลาวันนี้
+                  {selectedBoardDate === todayStr ? 'ลงเวลาวันนี้' : 'ลงเวลาประจำวัน'}
                 </h2>
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-                  {formatDateTH(todayStr)}
-                </span>
+                <ModernDateTimePicker
+                  value={selectedBoardDate}
+                  onChange={(e) => setSelectedBoardDate(extractPickerDateStr(e) || todayStr)}
+                  hasTime={false}
+                  compact
+                  placeholder="เลือกวันที่"
+                  className="w-[152px] sm:w-[168px]"
+                />
+                {selectedBoardDate !== todayStr && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBoardDate(todayStr)}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition cursor-pointer"
+                  >
+                    กลับวันนี้
+                  </button>
+                )}
               </div>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                ลงเวลาเข้างานแล้ว <span className="font-bold text-emerald-600">{todayPresentCount}</span> / {activeStaffList.length} ท่าน
+                ลงเวลาเข้างานแล้ว <span className="font-bold text-emerald-600">{boardPresentCount}</span> / {activeStaffList.length} ท่าน
+                {boardPendingCount > 0 && (
+                  <>
+                    {' · '}
+                    <span className="font-bold text-amber-600">รอยืนยัน {boardPendingCount} ท่าน</span>
+                  </>
+                )}
                 {currentUser?.name ? ` · ผู้บันทึก: ${currentUser.nickname || currentUser.name}` : ''}
               </p>
             </div>
@@ -665,30 +892,96 @@ export default function StaffAttendanceTab({
           </button>
         </div>
 
+        {/* Status Filter Pills + Sort Bar */}
+        {activeStaffList.length > 0 && (
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {BOARD_FILTER_OPTIONS.map((pill) => {
+                const count = boardStatusCounts[pill.key] ?? 0;
+                const isActive = boardStatusFilter === pill.key;
+                const isPendingAlert = pill.key === 'pending' && count > 0;
+
+                const pillStyle = isActive
+                  ? isPendingAlert
+                    ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                    : 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                  : isPendingAlert
+                    ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                    : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900';
+
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setBoardStatusFilter(pill.key)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold transition cursor-pointer tabular-nums ${pillStyle}`}
+                  >
+                    {isPendingAlert && !isActive && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                    )}
+                    <span>{pill.label}</span>
+                    <span className={isActive ? 'opacity-90' : 'opacity-75'}>({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="sm:w-[220px] shrink-0">
+              <StatusDropdown
+                size="sm"
+                leftIcon={ArrowUpDown}
+                showDot={false}
+                value={boardSortBy}
+                onChange={setBoardSortBy}
+                options={BOARD_SORT_OPTIONS}
+                ariaLabel="เรียงลำดับสถานะพนักงาน"
+              />
+            </div>
+          </div>
+        )}
+
         {activeStaffList.length === 0 ? (
           <div className="py-10 text-center text-sm text-slate-500 font-medium">
             ยังไม่มีรายชื่อพนักงานที่พร้อมทำงานในระบบ
           </div>
+        ) : displayedBoardStaff.length === 0 ? (
+          <div className="py-10 px-4 text-center rounded-2xl bg-slate-50/70 border border-dashed border-slate-200 space-y-2.5">
+            <p className="text-sm font-bold text-slate-600">ไม่พบพนักงานในสถานะที่เลือก</p>
+            <button
+              type="button"
+              onClick={() => setBoardStatusFilter('all')}
+              className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition cursor-pointer"
+            >
+              แสดงทั้งหมด
+            </button>
+          </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-            {activeStaffList.map((staff) => {
+            {displayedBoardStaff.map((staff) => {
               const sid = getStaffKey(staff);
-              const todayRec = todayRecordByStaff.get(sid);
+              const boardRec = boardRecordByStaff.get(sid);
               const isBusy = busyStaffId === sid;
-              const isClockedIn = Boolean(todayRec?.clock_in);
-              const isClockedOut = Boolean(todayRec?.clock_in && todayRec?.clock_out);
-              const isLeaveOrAbsent = todayRec && (todayRec.status === 'leave' || todayRec.status === 'absent');
-              const statusInfo = todayRec ? (STATUS_MAP[todayRec.status] || STATUS_MAP.present) : null;
+              const isPending = boardRec?.status === 'pending';
+              const isRejected = boardRec?.status === 'rejected';
+              const isLeaveOrAbsent = boardRec && (boardRec.status === 'leave' || boardRec.status === 'absent');
+              const isApprovedStatus = boardRec && ['present', 'late', 'half_day'].includes(boardRec.status);
+              const isClockedIn = Boolean(isApprovedStatus && boardRec?.clock_in);
+              const isClockedOut = Boolean(isApprovedStatus && boardRec?.clock_in && boardRec?.clock_out);
+              const statusInfo = boardRec ? (STATUS_MAP[boardRec.status] || STATUS_MAP.present) : null;
 
               return (
                 <div
                   key={sid}
                   className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3.5 ${
-                    isClockedOut
-                      ? 'bg-slate-50/70 border-slate-200/80'
-                      : isClockedIn
-                        ? 'bg-emerald-50/35 border-emerald-200/80 shadow-2xs'
-                        : 'bg-white border-slate-100 hover:border-indigo-200 hover:shadow-sm'
+                    isPending
+                      ? 'bg-amber-50/45 border-amber-300/90 shadow-2xs'
+                      : isRejected
+                        ? 'bg-rose-50/35 border-rose-200/80'
+                        : isClockedOut
+                          ? 'bg-slate-50/70 border-slate-200/80'
+                          : isClockedIn
+                            ? 'bg-emerald-50/35 border-emerald-200/80 shadow-2xs'
+                            : 'bg-white border-slate-100 hover:border-indigo-200 hover:shadow-sm'
                   }`}
                 >
                   {/* Staff identity */}
@@ -718,12 +1011,23 @@ export default function StaffAttendanceTab({
                     </div>
                   </div>
 
-                  {/* Today status pill */}
+                  {/* Board status pill */}
                   <div className="px-3 py-2 rounded-xl bg-white/90 border border-slate-100 text-xs flex items-center justify-between gap-2">
-                    {!todayRec ? (
+                    {!boardRec ? (
                       <span className="text-slate-500 font-semibold flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-slate-300" />
-                        ยังไม่ลงเวลา
+                        รอเข้างาน
+                      </span>
+                    ) : isPending ? (
+                      <span className="text-amber-700 font-bold flex items-center gap-1.5 truncate tabular-nums">
+                        <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                        <span className="truncate">
+                          รอยืนยัน · เข้างาน {boardRec.clock_in || '-'} น.
+                        </span>
+                      </span>
+                    ) : isRejected ? (
+                      <span className={`px-2 py-0.5 rounded-full font-bold border ${statusInfo.color}`}>
+                        {statusInfo.label}
                       </span>
                     ) : isLeaveOrAbsent ? (
                       <span className={`px-2 py-0.5 rounded-full font-bold border ${statusInfo.color}`}>
@@ -733,13 +1037,13 @@ export default function StaffAttendanceTab({
                       <span className="text-indigo-700 font-bold flex items-center gap-1.5 truncate tabular-nums">
                         <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                         <span className="truncate">
-                          ออกงาน {todayRec.clock_out} · {formatHoursLabel(todayRec.work_hours)}
+                          ออกงาน {boardRec.clock_out} · {formatHoursLabel(boardRec.work_hours)}
                         </span>
                       </span>
                     ) : isClockedIn ? (
                       <span className="text-emerald-700 font-bold flex items-center gap-1.5 tabular-nums">
                         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                        เข้างาน {todayRec.clock_in} น.
+                        เข้างาน {boardRec.clock_in} น.
                       </span>
                     ) : (
                       <span className={`px-2 py-0.5 rounded-full font-bold border ${statusInfo.color}`}>
@@ -747,58 +1051,102 @@ export default function StaffAttendanceTab({
                       </span>
                     )}
 
-                    {todayRec?.clock_in && isClockedOut && (
+                    {isRejected && boardRec?.clock_in && (
+                      <span className="text-xs text-slate-400 font-mono tabular-nums shrink-0">
+                        {boardRec.clock_in}
+                      </span>
+                    )}
+
+                    {boardRec?.clock_in && isClockedOut && (
                       <span className="text-xs text-slate-500 font-mono tabular-nums shrink-0">
-                        {todayRec.clock_in}
+                        {boardRec.clock_in}
                       </span>
                     )}
                   </div>
 
                   {/* 1-Tap Action Buttons */}
                   <div className="flex items-center gap-2">
-                    {!isClockedIn && !isLeaveOrAbsent && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleQuickClockIn(staff)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <LogIn className="w-3.5 h-3.5" />
+                    {isPending ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleApproveClockIn(staff, boardRec)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          <span>ยืนยัน</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleRejectClockIn(staff, boardRec)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition active:scale-95 disabled:opacity-50 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>ปฏิเสธ</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal({ staff, record: boardRec, lockStaff: true })}
+                          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition active:scale-95 cursor-pointer shrink-0"
+                          aria-label="แก้เวลา/สถานะ"
+                          title="แก้เวลา/สถานะ"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {(!boardRec || (isApprovedStatus && !isClockedIn)) && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleQuickClockIn(staff)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <LogIn className="w-3.5 h-3.5" />
+                            )}
+                            <span>เข้างานตอนนี้</span>
+                          </button>
                         )}
-                        <span>เข้างานตอนนี้</span>
-                      </button>
-                    )}
 
-                    {isClockedIn && !isClockedOut && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleQuickClockOut(staff, todayRec)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <LogOut className="w-3.5 h-3.5" />
+                        {isClockedIn && !isClockedOut && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleQuickClockOut(staff, boardRec)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <LogOut className="w-3.5 h-3.5" />
+                            )}
+                            <span>ออกงานตอนนี้</span>
+                          </button>
                         )}
-                        <span>ออกงานตอนนี้</span>
-                      </button>
-                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => openEditModal({ staff, record: todayRec || null, lockStaff: true })}
-                      className={`${
-                        isClockedOut || isLeaveOrAbsent ? 'flex-1' : ''
-                      } inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition active:scale-95 cursor-pointer`}
-                      title="แก้ไขเวลาเข้า-ออกงาน หรือสถานะ"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>แก้เวลา/สถานะ</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal({ staff, record: boardRec || null, lockStaff: true })}
+                          className={`${
+                            isClockedOut || isLeaveOrAbsent || isRejected ? 'flex-1' : ''
+                          } inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition active:scale-95 cursor-pointer`}
+                          title="แก้ไขเวลาเข้า-ออกงาน หรือสถานะ"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>แก้เวลา/สถานะ</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -836,6 +1184,19 @@ export default function StaffAttendanceTab({
                 options={staffDropdownOptions}
                 showDot={false}
                 ariaLabel="กรองพนักงาน"
+              />
+            </div>
+
+            {/* History Status Filter */}
+            <div className="min-w-[160px]">
+              <StatusDropdown
+                size="sm"
+                leftIcon={Filter}
+                value={historyStatusFilter}
+                onChange={setHistoryStatusFilter}
+                options={historyStatusOptions}
+                showDot={false}
+                ariaLabel="กรองสถานะประวัติลงเวลา"
               />
             </div>
 
@@ -1001,6 +1362,30 @@ export default function StaffAttendanceTab({
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            {rec.status === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyStaffId === String(rec.staff_id)}
+                                  onClick={() => handleApproveClockIn(staff, rec)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                                  title="ยืนยันการเข้างาน"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>ยืนยัน</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyStaffId === String(rec.staff_id)}
+                                  onClick={() => handleRejectClockIn(staff, rec)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                                  title="ปฏิเสธการเข้างาน"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>ปฏิเสธ</span>
+                                </button>
+                              </>
+                            )}
                             {canManagePayroll && rec.payroll_entry_id && (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1090,7 +1475,29 @@ export default function StaffAttendanceTab({
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {rec.status === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyStaffId === String(rec.staff_id)}
+                              onClick={() => handleApproveClockIn(staff, rec)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>ยืนยัน</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyStaffId === String(rec.staff_id)}
+                              onClick={() => handleRejectClockIn(staff, rec)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>ปฏิเสธ</span>
+                            </button>
+                          </>
+                        )}
                         {canManagePayroll && rec.payroll_entry_id && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
                             <CheckCircle2 className="w-3.5 h-3.5" />

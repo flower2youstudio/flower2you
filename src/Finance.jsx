@@ -44,12 +44,18 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Activity,
-  Package
+  Package,
+  Loader2
 } from 'lucide-react';
 import DateFilterControl from './components/common/DateFilterControl';
 import { processImageUrl } from './utils/formatters';
 import ImageViewer from './components/common/ImageViewer';
-import { saveProjectSync, fetchProjectDetailOnDemand } from './services/syncService';
+import {
+  saveProjectSync,
+  fetchProjectDetailOnDemand,
+  fetchProjectSlipsBatch,
+  searchProjectsAcrossAllDates
+} from './services/syncService';
 import {
   matchInventoryItemByText,
   syncExpenseLinesToWarehouse,
@@ -400,6 +406,35 @@ const FALLBACK_PAYMENT_STATUSES = [
   { value: 'refunded', label: 'คืนเงิน / ยกเลิก', color: 'bg-rose-50 text-rose-700 border-rose-200', dotColor: 'bg-rose-500' },
 ];
 
+export function resolveEffectiveSlips(item, hydratedMap = {}) {
+  const ownSlips = Array.isArray(item?.slips) ? item.slips : (item?.slip ? [item.slip] : []);
+  if (item?.slipsHydratedAt && (!item.updated_at || item.slipsHydratedAt === item.updated_at)) {
+    return ownSlips;
+  }
+  const entry = item?.id ? hydratedMap?.[item.id] : null;
+  if (
+    entry &&
+    Array.isArray(entry.slips) &&
+    (!item?.updated_at || !entry.updatedAt || entry.updatedAt === item.updated_at)
+  ) {
+    return entry.slips;
+  }
+  return ownSlips;
+}
+
+const matchesFinanceSearchQuery = (item, qLower) => {
+  if (!item || !qLower) return false;
+  return (
+    String(item.id || '').toLowerCase().includes(qLower) ||
+    String(item.name || '').toLowerCase().includes(qLower) ||
+    String(item.customer || '').toLowerCase().includes(qLower) ||
+    String(item.artist || '').toLowerCase().includes(qLower) ||
+    String(item.recipient || '').toLowerCase().includes(qLower) ||
+    String(item.location || '').toLowerCase().includes(qLower) ||
+    String(item.note || '').toLowerCase().includes(qLower)
+  );
+};
+
 function Finance({
   activities = [],
   inventoryItems = [],
@@ -664,6 +699,10 @@ function Finance({
     setToast({ show: true, message, type });
   };
   const [previewSlipImage, setPreviewSlipImage] = useState(null);
+  const [hydratedSlipsById, setHydratedSlipsById] = useState({});
+  const hydratedSlipsRef = useRef({});
+  hydratedSlipsRef.current = hydratedSlipsById;
+  const [isLoadingSlips, setIsLoadingSlips] = useState(false);
   const [slipsPerRow, setSlipsPerRow] = useState(3); // 3 (ชัดเจน อ่านง่าย) หรือ 4 (กะทัดรัด)
   const [slipsFilterMode, setSlipsFilterMode] = useState('all'); // 'all' (ทั้งหมด) หรือ 'has_slips' (เฉพาะที่มีสลิป)
   const [visibleCount, setVisibleCount] = useState(35); // Progressive rendering for smooth 60fps performance
@@ -842,6 +881,7 @@ function Finance({
 
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all'); // all, paid, deposit, unpaid, refunded
   const [searchQuery, setSearchQuery] = useState('');
+  const [remoteSearchProjects, setRemoteSearchProjects] = useState([]);
   const [sortOrder, setSortOrder] = useState('desc'); // desc = newest first
 
   // --- Accordion state for interactive view ---
@@ -1005,17 +1045,75 @@ function Finance({
     return { startDate: '', endDate: '', label: 'ทั้งหมดทุกงวด' };
   }, [dateFilterMode, filterDate, filterDateRange]);
 
+  // Merge loaded activities with cross-month search results (deduplicated by id, preferring hydrated details)
+  const effectiveActivities = useMemo(() => {
+    const baseList = Array.isArray(activities) ? activities : [];
+    if (!Array.isArray(remoteSearchProjects) || remoteSearchProjects.length === 0) {
+      return baseList;
+    }
+    const indexById = new Map();
+    const merged = baseList.map((item, idx) => {
+      if (item?.id) indexById.set(item.id, idx);
+      return item;
+    });
+    const hasDetails = (proj) =>
+      Boolean(
+        proj?._detailsHydrated ||
+        (Array.isArray(proj?.quotationItems) && proj.quotationItems.length > 0) ||
+        (Array.isArray(proj?.expenses) && proj.expenses.length > 0) ||
+        (Array.isArray(proj?.customerSupport) && proj.customerSupport.length > 0)
+      );
+    for (const remoteItem of remoteSearchProjects) {
+      if (!remoteItem?.id) continue;
+      const existingIdx = indexById.get(remoteItem.id);
+      if (existingIdx === undefined) {
+        indexById.set(remoteItem.id, merged.length);
+        merged.push(remoteItem);
+      } else {
+        const existing = merged[existingIdx];
+        if (!hasDetails(existing) && hasDetails(remoteItem)) {
+          merged[existingIdx] = { ...existing, ...remoteItem };
+        }
+      }
+    }
+    return merged;
+  }, [activities, remoteSearchProjects]);
+
+  useEffect(() => {
+    if (!isActive || viewMode === 'payroll') return undefined;
+    const q = searchQuery.trim();
+    if (!q) {
+      setRemoteSearchProjects((prev) => (prev.length > 0 ? [] : prev));
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchProjectsAcrossAllDates(q, { includeDetails: true })
+        .then((matches) => {
+          if (!cancelled && Array.isArray(matches)) {
+            setRemoteSearchProjects(matches);
+          }
+        })
+        .catch(() => {});
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isActive, viewMode, searchQuery]);
+
   // --- Filter and Process Activities ---
   const processedData = useMemo(() => {
-    const filtered = activities.filter(item => {
+    const trimmedQuery = searchQuery.trim();
+    const hasSearchQuery = trimmedQuery.length > 0;
+    const qLower = trimmedQuery.toLowerCase();
+
+    const filtered = effectiveActivities.filter(item => {
       // 1. Search Query Filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchId = (item.id || '').toLowerCase().includes(q);
-        const matchName = (item.name || '').toLowerCase().includes(q);
-        const matchCustomer = (item.customer || '').toLowerCase().includes(q);
-        const matchArtist = (item.artist || '').toLowerCase().includes(q);
-        if (!matchId && !matchName && !matchCustomer && !matchArtist) return false;
+      if (hasSearchQuery) {
+        if (!matchesFinanceSearchQuery(item, qLower)) return false;
       }
 
       // 2. Payment Status Filter
@@ -1025,8 +1123,8 @@ function Finance({
         if (rawPaymentStatus !== paymentStatusFilter && normalizedPaymentStatus !== paymentStatusFilter) return false;
       }
 
-      // 3. Date Filter (matches Analytics / App.jsx logic)
-      if (!isDateInSelectedScope(getEffectiveItemDateStr(item))) return false;
+      // 3. Date Filter (matches Analytics / App.jsx logic; bypassed while actively searching across all months)
+      if (!hasSearchQuery && !isDateInSelectedScope(getEffectiveItemDateStr(item))) return false;
 
       return true;
     });
@@ -1085,7 +1183,7 @@ function Finance({
       const paymentStatus = item.paymentStatus || (item.dealStatus === 'completed' ? 'paid' : 'unpaid');
       const deposit = parseFloat(item.depositAmount) || 0;
       const dateFormatted = formatItemDate(item.paymentDate || item.rawDateTime || item.date);
-      const slips = Array.isArray(item.slips) ? item.slips : (item.slip ? [item.slip] : []);
+      const slips = resolveEffectiveSlips(item, hydratedSlipsById);
 
       return {
         ...item,
@@ -1101,7 +1199,73 @@ function Finance({
         _hasSlips: slips.length > 0
       };
     });
-  }, [activities, searchQuery, paymentStatusFilter, isDateInSelectedScope, sortOrder]);
+  }, [effectiveActivities, searchQuery, paymentStatusFilter, isDateInSelectedScope, sortOrder, hydratedSlipsById]);
+
+  // On-demand Zero-Egress batch hydration of `slips` for projects in the active Finance scope (or cross-month search matches)
+  const scopedProjectsForSlips = useMemo(() => {
+    if (!isActive || viewMode === 'payroll' || !Array.isArray(effectiveActivities)) return [];
+    const trimmedQuery = searchQuery.trim();
+    const hasSearchQuery = trimmedQuery.length > 0;
+    const qLower = trimmedQuery.toLowerCase();
+    return effectiveActivities.filter((item) => {
+      if (!item?.id) return false;
+      if (hasSearchQuery) {
+        return matchesFinanceSearchQuery(item, qLower);
+      }
+      return isDateInSelectedScope(getEffectiveItemDateStr(item));
+    });
+  }, [isActive, viewMode, effectiveActivities, searchQuery, isDateInSelectedScope]);
+
+  useEffect(() => {
+    if (!isActive || viewMode === 'payroll' || scopedProjectsForSlips.length === 0) return undefined;
+    const currentHydrated = hydratedSlipsRef.current;
+    const needHydration = scopedProjectsForSlips.filter((item) => {
+      if (item.slipsHydratedAt && (!item.updated_at || item.slipsHydratedAt === item.updated_at)) {
+        return false;
+      }
+      const cached = currentHydrated[item.id];
+      if (cached && (!item.updated_at || cached.updatedAt === item.updated_at)) {
+        return false;
+      }
+      return true;
+    });
+
+    if (needHydration.length === 0) return undefined;
+
+    let cancelled = false;
+    setIsLoadingSlips(true);
+    fetchProjectSlipsBatch(needHydration)
+      .then((fetched) => {
+        if (cancelled || !fetched || Object.keys(fetched).length === 0) return;
+        setHydratedSlipsById((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [id, entry] of Object.entries(fetched)) {
+            const prevEntry = prev[id];
+            const sameUpdatedAt = prevEntry && prevEntry.updatedAt === entry.updatedAt;
+            const sameSlips =
+              prevEntry &&
+              Array.isArray(prevEntry.slips) &&
+              Array.isArray(entry.slips) &&
+              prevEntry.slips.length === entry.slips.length &&
+              prevEntry.slips.every((s, idx) => s === entry.slips[idx]);
+            if (!sameUpdatedAt || !sameSlips) {
+              next[id] = entry;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsLoadingSlips(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive, viewMode, scopedProjectsForSlips]);
 
   // --- Helper Full-Day Wages in Active Scope (CRITICAL Accounting Link) ---
   // Strictly counts ONLY `DAILY_WAGE` (NEVER `ADVANCE` or `SETTLEMENT`) so shop P&L never double-counts!
@@ -1453,7 +1617,7 @@ function Finance({
     if (isEditTxViewOnly || !editingTx) return;
     setIsTxSaving(true);
     try {
-      const targetProject = activities.find(a => a.id === editingTx.projectId);
+      const targetProject = effectiveActivities.find(a => a.id === editingTx.projectId);
       if (!targetProject) throw new Error('ไม่พบข้อมูลโปรเจกต์งาน');
       const baseProject = await hydrateProjectForMutation(targetProject);
       const clone = JSON.parse(JSON.stringify(baseProject));
@@ -1522,7 +1686,7 @@ function Finance({
       confirmText: willVoid ? 'ยกเลิกรายการ' : 'เปิดใช้งานรายการ',
       onConfirm: async () => {
         try {
-          const targetProject = activities.find(a => a.id === tx.projectId);
+          const targetProject = effectiveActivities.find(a => a.id === tx.projectId);
           if (!targetProject) return;
           const baseProject = await hydrateProjectForMutation(targetProject);
           const clone = JSON.parse(JSON.stringify(baseProject));
@@ -1575,7 +1739,7 @@ function Finance({
       confirmText: 'ยืนยันลบ',
       onConfirm: async () => {
         try {
-          const targetProject = activities.find(a => a.id === tx.projectId);
+          const targetProject = effectiveActivities.find(a => a.id === tx.projectId);
           if (!targetProject) return;
           const baseProject = await hydrateProjectForMutation(targetProject);
           const clone = JSON.parse(JSON.stringify(baseProject));
@@ -1650,7 +1814,7 @@ function Finance({
     setIsTxSaving(true);
     try {
       const pId = (formData.projectId || '').trim() || `P-${Date.now().toString().slice(-4)}`;
-      let project = activities.find(a => a.id.toLowerCase() === pId.toLowerCase());
+      let project = effectiveActivities.find(a => a.id.toLowerCase() === pId.toLowerCase());
 
       if (project) {
         project = await hydrateProjectForMutation(project);
@@ -3133,6 +3297,13 @@ function Finance({
         </div>
       </HeaderFilterPortal>
 
+      {viewMode !== 'payroll' && searchQuery.trim() && dateFilterMode !== 'all' && (
+        <div className="no-print flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-50/80 border border-violet-200/70 text-xs font-medium text-violet-700">
+          <Search className="w-3.5 h-3.5 shrink-0 text-violet-500" />
+          <span>กำลังค้นหาข้ามทุกเดือนจากข้อความที่พิมพ์ (ไม่จำกัดช่วงวันที่)</span>
+        </div>
+      )}
+
       {/* =========================================================================
           VIEW 0: FINANCIAL COLUMN TABLE VIEW (ตารางคอลัมน์การเงิน รายรับ-รายจ่าย)
          ========================================================================= */}
@@ -3332,7 +3503,11 @@ function Finance({
                                     {item._slips && item._slips.length > 0 && isFirstRow && (
                                       <button
                                         type="button"
-                                        onClick={() => setPreviewSlipImage(item._slips[0])}
+                                        onClick={() => setPreviewSlipImage({
+                                          images: item._slips,
+                                          initialIndex: 0,
+                                          title: `สลิปโอนเงิน - ${item.customer || item.name || item.id || 'รายการ'}`
+                                        })}
                                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition font-bold text-xs cursor-pointer shadow-xs"
                                         title="คลิกเพื่อดูสลิปหลักฐานโอนเงิน"
                                       >
@@ -3614,7 +3789,11 @@ function Finance({
                       {item._slips && item._slips.length > 0 ? (
                         <button
                           type="button"
-                          onClick={() => setPreviewSlipImage(item._slips[0])}
+                          onClick={() => setPreviewSlipImage({
+                            images: item._slips,
+                            initialIndex: 0,
+                            title: `สลิปโอนเงิน - ${item.customer || item.name || item.id || 'รายการ'}`
+                          })}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold cursor-pointer"
                         >
                           <Receipt className="w-3.5 h-3.5" />
@@ -5260,8 +5439,14 @@ function Finance({
                   <h3 className="text-base sm:text-lg font-bold text-slate-900">
                     ตารางสลิปโอนเงิน ({displayedSlipsData.length} รายการ)
                   </h3>
-                  <p className="text-xs text-slate-400">
-                    แสดงรายการงานและหลักฐานสลิปโอนเงิน (มีสลิป {projectsWithSlipsCount} งาน)
+                  <p className="text-xs text-slate-400 flex items-center gap-2 flex-wrap">
+                    <span>แสดงรายการงานและหลักฐานสลิปโอนเงิน (มีสลิป {projectsWithSlipsCount} งาน)</span>
+                    {isLoadingSlips && (
+                      <span className="inline-flex items-center gap-1 text-amber-600 font-semibold">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>กำลังโหลดรูปสลิป...</span>
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>

@@ -54,7 +54,7 @@ export const voucherSettlementPayloadSchema = voucherSettlementFormSchema.extend
 /**
  * 4. Staff Time Attendance Form & DB Payload Schemas
  */
-export const attendanceStatusEnum = z.enum(['present', 'late', 'half_day', 'leave', 'absent']);
+export const attendanceStatusEnum = z.enum(['pending', 'present', 'late', 'half_day', 'leave', 'absent', 'rejected']);
 
 export const attendanceFormSchema = z.object({
   staffId: z.string().trim().min(1, 'กรุณาเลือกพนักงาน'),

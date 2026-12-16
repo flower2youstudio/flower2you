@@ -1,0 +1,2736 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flower2U Work Hub — นำเสนอระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE / Discord</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --canvas: #FAF8F5;
+      --surface: #FFFFFF;
+      --surface-soft: #F5F2EC;
+      --border: #E7E5E4;
+      --border-strong: #D6D3D1;
+      --ink: #18181B;
+      --ink-secondary: #52525B;
+      --ink-muted: #71717A;
+
+      --brand: #9D174D;
+      --brand-hover: #831843;
+      --brand-soft: #FFF1F2;
+      --brand-border: #FECDD3;
+
+      --emerald: #0D652D;
+      --emerald-soft: #DCFCE7;
+      --sky: #0369A1;
+      --sky-soft: #E0F2FE;
+      --indigo: #4338CA;
+      --indigo-soft: #E0E7FF;
+      --violet: #6D28D9;
+      --violet-soft: #EDE9FE;
+      --amber: #B45309;
+      --amber-soft: #FEF3C7;
+      --orange: #C2410C;
+      --orange-soft: #FFEDD5;
+      --rose: #BE123C;
+      --rose-soft: #FFE4E6;
+      --teal: #0F766E;
+      --teal-soft: #CCFBF1;
+      --slate: #475569;
+      --slate-soft: #F1F5F9;
+
+      --line: #06C755;
+      --line-dark: #059E43;
+      --line-soft: #ECFDF5;
+      --discord: #5865F2;
+      --discord-soft: #EEF2FF;
+
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-pill: 9999px;
+      --shadow-soft: 0 10px 28px -12px rgba(24, 24, 27, 0.12);
+      --font-sans: 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Segoe UI', Tahoma, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--canvas);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--canvas);
+      color: var(--ink);
+      line-height: 1.65;
+      overflow-x: hidden;
+    }
+
+    ::selection {
+      background: #FBCFE8;
+      color: var(--ink);
+    }
+
+    :where(button, a, input, select, [tabindex]):focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #D6D3D1 transparent;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Top Sticky Navigation */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(250, 248, 245, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: nowrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--brand);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .demo-pill {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      background: var(--brand-soft);
+      color: var(--brand);
+      border: 1px solid var(--brand-border);
+      white-space: nowrap;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .nav-link {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 0.81rem;
+      font-weight: 500;
+      padding: 5px 9px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+
+    .nav-link:hover, .nav-link.active {
+      background: var(--surface);
+      color: var(--brand);
+    }
+
+    .nav-link.active {
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(24, 24, 27, 0.08);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--surface-soft); }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-brand {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #FFFFFF;
+    }
+    .btn-brand:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+
+    .btn-soft {
+      background: var(--brand-soft);
+      border-color: var(--brand-border);
+      color: var(--brand);
+    }
+    .btn-soft:hover { background: #FFE4E6; }
+
+    .btn-sm { font-size: 0.78rem; padding: 6px 12px; }
+
+    .icon { width: 17px; height: 17px; flex-shrink: 0; stroke-width: 1.75; }
+    .icon-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 1.9; }
+    .icon-lg { width: 22px; height: 22px; flex-shrink: 0; stroke-width: 1.75; }
+
+    /* Main Layout */
+    .deck {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 20px 80px;
+      display: flex;
+      flex-direction: column;
+      gap: 56px;
+    }
+
+    .slide-section {
+      scroll-margin-top: 84px;
+    }
+
+    /* Slide Deck Mode */
+    body.slide-mode .deck {
+      padding-bottom: 110px;
+    }
+    body.slide-mode .slide-section {
+      display: none;
+      animation: fadeSlide 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.slide-mode .slide-section.is-current {
+      display: block;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .slide-controls {
+      display: none;
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      background: rgba(24, 24, 27, 0.92);
+      color: #FFFFFF;
+      padding: 8px 14px;
+      border-radius: var(--radius-pill);
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 12px 30px rgba(24, 24, 27, 0.25);
+    }
+
+    body.slide-mode .slide-controls { display: flex; }
+
+    .slide-controls button {
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.1);
+      color: #FFFFFF;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .slide-controls button:hover:not(:disabled) { background: rgba(255,255,255,0.2); }
+    .slide-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .slide-counter { font-size: 0.84rem; font-weight: 600; min-width: 56px; text-align: center; }
+
+    /* Headings & Copy */
+    h1 {
+      font-size: clamp(1.85rem, 3.6vw, 2.75rem);
+      font-weight: 700;
+      line-height: 1.22;
+      letter-spacing: -0.025em;
+      margin: 0 0 14px;
+      text-wrap: balance;
+      color: var(--ink);
+    }
+
+    h2 {
+      font-size: clamp(1.38rem, 2.4vw, 1.85rem);
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+      margin: 0 0 10px;
+      text-wrap: balance;
+      color: var(--ink);
+    }
+
+    h3 {
+      font-size: 1.06rem;
+      font-weight: 700;
+      line-height: 1.4;
+      margin: 0 0 6px;
+      color: var(--ink);
+    }
+
+    .lead {
+      font-size: 1.04rem;
+      color: var(--ink-secondary);
+      max-width: 72ch;
+      margin: 0 0 24px;
+    }
+
+    .section-desc {
+      font-size: 0.95rem;
+      color: var(--ink-secondary);
+      max-width: 72ch;
+      margin: 0 0 22px;
+    }
+
+    /* Surface Panels */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+    }
+
+    .panel-soft {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+
+    /* Section 1: Hero & Before/After */
+    .hero-block {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: clamp(24px, 4vw, 44px);
+    }
+
+    .fact-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding-top: 22px;
+      margin-top: 22px;
+      border-top: 1px solid var(--border);
+    }
+
+    .fact-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .fact-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .fact-val {
+      font-size: 0.98rem;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--ink);
+    }
+
+    .fact-label {
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+      line-height: 1.4;
+      margin-top: 2px;
+    }
+
+    .compare-grid {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .compare-col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+    }
+
+    .compare-col.after {
+      background: #FFFDFB;
+      border-color: var(--brand-border);
+    }
+
+    .compare-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 14px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .compare-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .compare-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 0.92rem;
+      color: var(--ink-secondary);
+    }
+
+    .compare-list strong { color: var(--ink); font-weight: 600; }
+
+    /* Section 2: 6-Step Interactive Flow */
+    .flow-track {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      position: relative;
+    }
+
+    .flow-step {
+      text-align: left;
+      font-family: inherit;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: relative;
+      transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
+    }
+
+    .flow-step:hover {
+      border-color: var(--brand-border);
+      background: #FFFDFD;
+      transform: translateY(-2px);
+    }
+
+    .flow-step.active {
+      border-color: var(--brand);
+      background: var(--brand-soft);
+    }
+
+    .flow-step-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .step-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--surface-soft);
+      color: var(--ink-secondary);
+      font-size: 0.78rem;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+
+    .flow-step.active .step-num {
+      background: var(--brand);
+      color: #FFFFFF;
+    }
+
+    .flow-step-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--ink);
+    }
+
+    .flow-step-sub {
+      font-size: 0.77rem;
+      color: var(--ink-muted);
+      line-height: 1.4;
+    }
+
+    .spotlight-box {
+      margin-top: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .meta-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .meta-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-soft);
+      font-size: 0.86rem;
+    }
+
+    .meta-key {
+      font-weight: 700;
+      color: var(--ink);
+      min-width: 96px;
+      flex-shrink: 0;
+    }
+
+    .meta-val { color: var(--ink-secondary); }
+
+    /* Section 3: Interactive State Machine SVG + Simulator */
+    .scenario-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      padding: 4px;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      padding: 7px 14px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--brand);
+      box-shadow: 0 1px 3px rgba(24, 24, 27, 0.1);
+    }
+
+    .svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      padding: 12px 4px;
+      background: #FFFEFC;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .state-svg {
+      width: 100%;
+      min-width: 720px;
+      height: auto;
+      display: block;
+    }
+
+    .svg-node rect {
+      transition: fill 200ms ease, stroke 200ms ease, stroke-width 200ms ease;
+    }
+
+    .svg-node.is-active rect {
+      stroke-width: 3 !important;
+      filter: drop-shadow(0 6px 12px rgba(157, 23, 77, 0.18));
+    }
+
+    .svg-node.is-dim { opacity: 0.42; }
+
+    .sim-steps-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 16px 0 14px;
+    }
+
+    .sim-pill {
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      cursor: pointer;
+    }
+
+    .sim-pill.active {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #FFFFFF;
+    }
+
+    .impact-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .impact-cell {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--surface-soft);
+    }
+
+    .impact-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+
+    .impact-value {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.4;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      white-space: nowrap;
+    }
+    .b-sky { background: var(--sky-soft); color: var(--sky); }
+    .b-indigo { background: var(--indigo-soft); color: var(--indigo); }
+    .b-violet { background: var(--violet-soft); color: var(--violet); }
+    .b-amber { background: var(--amber-soft); color: var(--amber); }
+    .b-orange { background: var(--orange-soft); color: var(--orange); }
+    .b-emerald { background: var(--emerald-soft); color: var(--emerald); }
+    .b-teal { background: var(--teal-soft); color: var(--teal); }
+    .b-rose { background: var(--rose-soft); color: var(--rose); }
+    .b-slate { background: var(--slate-soft); color: var(--slate); }
+    .b-line { background: var(--line-soft); color: var(--line-dark); }
+    .b-discord { background: var(--discord-soft); color: var(--discord); }
+
+    /* Section 4: Mockup UI Tabs */
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; animation: fadeSlide 200ms ease; }
+
+    .finance-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .fin-cell {
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .fin-cell.profit {
+      background: #CEEAE0;
+      border-color: #86EFAC;
+    }
+    .fin-cell.profit .fin-num { color: #0D652D; }
+
+    .fin-title { font-size: 0.76rem; color: var(--ink-muted); font-weight: 600; }
+    .fin-num { font-size: 1.15rem; font-weight: 700; margin-top: 2px; color: var(--ink); }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+      min-width: 620px;
+    }
+
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      background: var(--surface-soft);
+      color: var(--ink-secondary);
+      font-weight: 600;
+      font-size: 0.78rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 11px 12px;
+      border-bottom: 1px solid #F4F4F5;
+      vertical-align: middle;
+    }
+
+    tr:last-child td { border-bottom: none; }
+    .num-col { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+    .reject-notice {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--rose-soft);
+      border: 1px solid #FDA4AF;
+      color: #881337;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.85rem;
+    }
+
+    /* Worker & Home Split */
+    .split-2 {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .app-bar-mock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .unread-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: var(--radius-pill);
+      background: #E11D48;
+      color: #FFFFFF;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .period-pills {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      padding: 3px;
+    }
+
+    .period-pill {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      color: var(--ink-secondary);
+    }
+
+    .period-pill.active {
+      background: var(--brand);
+      color: #FFFFFF;
+    }
+
+    .tutorial-drawer {
+      margin-top: 12px;
+      padding: 16px;
+      border-radius: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+    }
+
+    .video-placeholder {
+      margin-top: 10px;
+      border-radius: 10px;
+      background: #27272A;
+      color: #F4F4F5;
+      padding: 18px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .wallet-hero {
+      border-radius: 14px;
+      padding: 18px;
+      background: #881337;
+      color: #FFFFFF;
+      margin-bottom: 12px;
+    }
+
+    .wallet-hero .muted-on-brand { color: #FECDD3; font-size: 0.8rem; }
+    .wallet-amount { font-size: 1.65rem; font-weight: 700; margin: 4px 0 12px; }
+
+    .mini-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .mini-kpi {
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--surface-soft);
+      text-align: center;
+    }
+
+    .mini-kpi strong { display: block; font-size: 1.1rem; color: var(--ink); }
+    .mini-kpi span { font-size: 0.74rem; color: var(--ink-muted); }
+
+    /* Manager Queue & Quick Add */
+    .filter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .chip-btn {
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      cursor: pointer;
+    }
+
+    .chip-btn.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #FFFFFF;
+    }
+
+    .quick-add-panel {
+      margin-top: 14px;
+      padding: 18px;
+      border-radius: 14px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-border);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .mock-field {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 0.83rem;
+    }
+
+    .mock-field label {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+
+    /* Section 5: LINE & Discord Dual Simulator */
+    .dual-sim {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .phone-shell {
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: #9BBAD8;
+      display: flex;
+      flex-direction: column;
+      min-height: 500px;
+    }
+
+    .phone-header {
+      background: #1E293B;
+      color: #FFFFFF;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .phone-quota {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      background: #FFFFFF;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .chat-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+      max-height: 410px;
+      overflow-y: auto;
+    }
+
+    .flex-card {
+      background: #FFFFFF;
+      border-radius: 14px;
+      overflow: hidden;
+      max-width: 92%;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12);
+    }
+
+    .flex-head {
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .flex-head.open { background: #0369A1; color: #FFFFFF; }
+    .flex-head.claimed { background: #0D652D; color: #FFFFFF; }
+    .flex-head.taken { background: #64748B; color: #FFFFFF; }
+    .flex-head.review { background: #B45309; color: #FFFFFF; }
+    .flex-head.info { background: #9D174D; color: #FFFFFF; }
+
+    .flex-body {
+      padding: 12px 14px;
+      font-size: 0.83rem;
+      color: var(--ink-secondary);
+    }
+
+    .flex-body strong { color: var(--ink); }
+
+    .flex-actions {
+      padding: 0 14px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .line-btn {
+      flex: 1;
+      min-width: 110px;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .line-btn.primary { background: var(--line); color: #FFFFFF; }
+    .line-btn.primary:hover { background: var(--line-dark); }
+    .line-btn.secondary { background: #F1F5F9; color: var(--ink); }
+    .line-btn.secondary:hover { background: #E2E8F0; }
+    .line-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .user-bubble {
+      align-self: flex-end;
+      background: #8DE055;
+      color: #0F172A;
+      padding: 7px 13px;
+      border-radius: 14px 14px 4px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      max-width: 80%;
+    }
+
+    .quick-reply-bar {
+      background: #FFFFFF;
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .qr-chip {
+      border: 1px solid #06C755;
+      background: #F0FDF4;
+      color: #059E43;
+      font-family: inherit;
+      font-size: 0.77rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+    }
+    .qr-chip:hover { background: #DCFCE7; }
+
+    /* Discord Feed Shell */
+    .discord-shell {
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid #313338;
+      background: #2B2D31;
+      color: #F2F3F5;
+      display: flex;
+      flex-direction: column;
+      min-height: 500px;
+    }
+
+    .discord-header {
+      background: #1E1F22;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid #3F4147;
+    }
+
+    .discord-feed {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+      max-height: 410px;
+      overflow-y: auto;
+    }
+
+    .discord-embed {
+      background: #313338;
+      border: 1px solid #43464E;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.83rem;
+      animation: fadeSlide 200ms ease;
+    }
+
+    .discord-embed-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .discord-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+      flex-shrink: 0;
+    }
+
+    .discord-title { font-weight: 700; color: #FFFFFF; font-size: 0.88rem; }
+    .discord-time { font-size: 0.72rem; color: #949BA4; }
+    .discord-body { color: #DBDEE1; line-height: 1.5; }
+
+    .discord-footer {
+      padding: 10px 14px;
+      background: #232428;
+      border-top: 1px solid #3F4147;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Section 6: Executive Wrap-Up */
+    .pillars {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .roadmap-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .phase-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .phase-tag {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--brand);
+    }
+
+    .phase-name {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.35;
+    }
+
+    .phase-desc {
+      font-size: 0.79rem;
+      color: var(--ink-muted);
+      line-height: 1.45;
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1024px) {
+      .topbar-inner { flex-wrap: wrap; }
+      .flow-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .roadmap-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .fact-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .spotlight-box { grid-template-columns: 1fr; }
+      .impact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .split-2 { grid-template-columns: 1fr; }
+      .dual-sim { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 720px) {
+      .topbar-inner { padding: 10px 14px; }
+      .nav-links { display: none; }
+      .deck { padding: 18px 14px 96px; gap: 36px; }
+      .panel, .hero-block { padding: 18px 16px; }
+      .compare-grid, .pillars { grid-template-columns: 1fr; }
+      .flow-track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .roadmap-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .finance-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .form-grid { grid-template-columns: 1fr; }
+      .impact-grid { grid-template-columns: 1fr; }
+      .fact-strip { grid-template-columns: 1fr; }
+      .btn-print-label { display: none; }
+    }
+
+    /* Print / PDF Styling */
+    @media print {
+      .topbar, .slide-controls, .no-print { display: none !important; }
+      body.slide-mode .slide-section { display: block !important; }
+      .deck { padding: 0; gap: 24px; }
+      .slide-section { break-inside: avoid; page-break-inside: avoid; }
+      .panel, .hero-block { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#sec-overview" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path d="M12 7.5a4.5 4.5 0 1 1 4.5 4.5M12 7.5A4.5 4.5 0 1 0 7.5 12M12 7.5V9m-4.5 3a4.5 4.5 0 1 0 4.5 4.5M7.5 12H9m7.5 0a4.5 4.5 0 1 1-4.5 4.5m4.5-4.5H15m-3 4.5V15" />
+            <circle cx="12" cy="12" r="2.2" />
+          </svg>
+        </span>
+        <span class="brand-title">Flower2U Work Hub</span>
+        <span class="demo-pill">เอกสารนำเสนอระบบ</span>
+      </a>
+
+      <nav class="nav-links" aria-label="หัวข้อนำเสนอ">
+        <a class="nav-link active" href="#sec-overview" data-slide="0">ภาพรวม</a>
+        <a class="nav-link" href="#sec-flow" data-slide="1">ขั้นตอน 6 ขั้น</a>
+        <a class="nav-link" href="#sec-states" data-slide="2">ผังสถานะงาน</a>
+        <a class="nav-link" href="#sec-screens" data-slide="3">จำลองหน้าจอ</a>
+        <a class="nav-link" href="#sec-channels" data-slide="4">LINE &amp; Discord</a>
+        <a class="nav-link" href="#sec-summary" data-slide="5">ความคุ้มค่า &amp; แผนงาน</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-soft btn-sm" id="btnToggleMode" aria-pressed="false">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <rect x="2" y="3" width="20" height="14" rx="2" />
+            <path d="M8 21h8M12 17v4" />
+          </svg>
+          <span id="modeLabel">โหมดสไลด์</span>
+        </button>
+        <button type="button" class="btn btn-sm" id="btnPrint" title="พิมพ์หรือบันทึกเป็น PDF">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+            <rect x="6" y="14" width="12" height="8" />
+          </svg>
+          <span class="btn-print-label">พิมพ์ / PDF</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="deck">
+
+    <!-- ==================== SECTION 1: OVERVIEW & BEFORE/AFTER ==================== -->
+    <section class="slide-section is-current" id="sec-overview" data-slide-index="0">
+      <div class="hero-block">
+        <h1>ระบบมอบหมายงาน <span style="white-space: nowrap;">คลังวิธีทำ</span> และแจ้งเตือน <span style="white-space: nowrap;">LINE / Discord</span></h1>
+        <p class="lead">
+          แนวทางต่อยอดระบบ <strong>Flower2U</strong> ให้หัวหน้างานจ่ายชิ้นงานได้เป็นระบบ มีคลังสอนวิธีทำพร้อมคลิปและค่าแรงมาตรฐาน
+          พนักงานและคนนอกกดรับ–ปฏิเสธ–ส่งตรวจงานได้เองทั้งบนเว็บและ LINE โดยไม่เห็นราคาขายลูกค้าหรือกำไรร้าน
+          พร้อมแจ้งความเคลื่อนไหวทุกชิ้นเข้า Discord ผู้บริหารแบบเรียลไทม์
+        </p>
+
+        <div class="fact-strip">
+          <div class="fact-item">
+            <span class="fact-icon" style="background: var(--brand-soft); color: var(--brand);">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path d="M9 11l3 3L22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+              </svg>
+            </span>
+            <div>
+              <div class="fact-val">เพิ่ม 2 เมนูหลัก</div>
+              <div class="fact-label">หน้า "งาน" และหน้า "คลังวิธีทำ"</div>
+            </div>
+          </div>
+
+          <div class="fact-item">
+            <span class="fact-icon" style="background: var(--emerald-soft); color: var(--emerald);">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+            </span>
+            <div>
+              <div class="fact-val">ติดตามชัด 9 สถานะ</div>
+              <div class="fact-label">ตั้งแต่งานว่าง ➔ ตรวจผ่าน ➔ จ่ายสำเร็จ</div>
+            </div>
+          </div>
+
+          <div class="fact-item">
+            <span class="fact-icon" style="background: var(--line-soft); color: var(--line-dark);">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+            </span>
+            <div>
+              <div class="fact-val tabular">300 ข้อความ/บอท/เดือน</div>
+              <div class="fact-label">แยกบอทได้หลายตัว + ถาม-ตอบฟรี</div>
+            </div>
+          </div>
+
+          <div class="fact-item">
+            <span class="fact-icon" style="background: var(--discord-soft); color: var(--discord);">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+            </span>
+            <div>
+              <div class="fact-val">Discord ฟรีไม่จำกัด</div>
+              <div class="fact-label">ศูนย์รวมอัปเดตงานสำหรับหัวหน้า</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="compare-grid">
+        <div class="compare-col">
+          <div class="compare-head">
+            <span class="badge b-rose">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M15 9l-6 6M9 9l6 6" />
+              </svg>
+              ปัญหาเดิมก่อนมีระบบ
+            </span>
+          </div>
+          <ul class="compare-list">
+            <li>
+              <svg class="icon-sm" style="color: var(--rose); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              <span><strong>ค่าจ้างปะปนกับบิลซื้อของ:</strong> รายการซื้อวัสดุกับรายการมอบหมายงานอยู่ตารางเดียวกัน ดูยากและเก็บสถานะงานไม่ได้</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--rose); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              <span><strong>ตามงานหลายโปรเจกต์ไม่ไหว:</strong> เมื่อพนักงานส่งงาน ต้องไล่เปิดดูทีละโปรเจกต์ว่าเป็นงานของลูกค้าเจ้าไหน</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--rose); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              <span><strong>สื่อสารวิธีทำและค่าแรงซ้ำๆ:</strong> ต้องส่งรูปและบอกราคาทางแชทใหม่ทุกครั้ง พนักงานไม่เห็นภาพรวมค่าแรงก่อนตัดสินใจ</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--rose); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              <span><strong>โควต้า LINE เต็มไว:</strong> ใช้บอทตัวเดียวส่งหาทุกคน 300 ข้อความ/เดือนหมดเร็วเมื่อมีงานเข้าเยอะ</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="compare-col after">
+          <div class="compare-head">
+            <span class="badge b-emerald">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M9 12l2 2 4-4" />
+              </svg>
+              สิ่งที่ได้จาก Flower2U Work Hub
+            </span>
+          </div>
+          <ul class="compare-list">
+            <li>
+              <svg class="icon-sm" style="color: var(--emerald); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5" /></svg>
+              <span><strong>แยกตาราง 3.3B ชัดเจน:</strong> ตารางมอบหมายงานแยกจากซื้อของ แต่รวมเข้าต้นทุนและคำนวณกำไรสุทธิให้อัตโนมัติ</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--emerald); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5" /></svg>
+              <span><strong>ศูนย์รวมงานหน้าเดียว:</strong> หัวหน้าเห็นงานรอตรวจ ถูกปฏิเสธ และงานว่างของทุกคนทันที พร้อมกดเพิ่มงานลงโปรเจกต์ได้เลย</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--emerald); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5" /></svg>
+              <span><strong>วิธีทำและค่าแรงแนบไปกับใบงาน:</strong> เลือกวิธีทำจากคลังครั้งเดียว รูป คลิป และค่าแรงติดไปให้พนักงานตัดสินใจรับ/ปฏิเสธเอง</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--emerald); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5" /></svg>
+              <span><strong>ประหยัดโควต้า LINE 10 เท่า:</strong> แยกบอทได้หลายตัว (10 คน = 3,000 ข้อความฟรี/เดือน) พิมพ์ถามหรือกดปุ่มในแชทฟรีไม่นับโควต้า</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 2: 6-STEP END-TO-END FLOW ==================== -->
+    <section class="slide-section" id="sec-flow" data-slide-index="1">
+      <h2>เส้นทางการทำงาน 6 ขั้นตอนตั้งแต่เริ่มจ่ายงานจนโอนเงินจบเคส</h2>
+      <p class="section-desc">
+        กดเลือกแต่ละขั้นตอนด้านล่างเพื่อดูรายละเอียดว่าใครเป็นผู้ทำ ทำผ่านหน้าจอไหน และระบบอัปเดตตัวเลขการเงินอย่างไร
+      </p>
+
+      <div class="flow-track" id="flowTrack" role="tablist" aria-label="ขั้นตอนการทำงาน 6 ขั้น">
+        <button type="button" class="flow-step active" data-step="0" role="tab" aria-selected="true">
+          <div class="flow-step-top">
+            <span class="step-num">1</span>
+            <svg class="icon-sm" style="color: var(--brand);" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+          </div>
+          <div class="flow-step-title">สร้างคลังวิธีทำ (Tutorial)</div>
+          <div class="flow-step-sub">เก็บขั้นตอน รูป คลิป และค่าแรงกลางไว้ใช้ซ้ำ</div>
+        </button>
+
+        <button type="button" class="flow-step" data-step="1" role="tab" aria-selected="false">
+          <div class="flow-step-top">
+            <span class="step-num">2</span>
+            <svg class="icon-sm" style="color: var(--indigo);" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <rect x="3" y="4" width="18" height="18" rx="2" />
+              <path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4" />
+            </svg>
+          </div>
+          <div class="flow-step-title">มอบหมายงานลงโปรเจกต์</div>
+          <div class="flow-step-sub">เลือกวิธีทำ ระบุคน หรือปล่อยเป็นงานว่าง</div>
+        </button>
+
+        <button type="button" class="flow-step" data-step="2" role="tab" aria-selected="false">
+          <div class="flow-step-top">
+            <span class="step-num">3</span>
+            <svg class="icon-sm" style="color: var(--line-dark);" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+            </svg>
+          </div>
+          <div class="flow-step-title">เด้งแจ้งเตือน LINE &amp; Discord</div>
+          <div class="flow-step-sub">ส่งหาเจ้าตัว หรือกระจายงานว่างให้ทุกคน</div>
+        </button>
+
+        <button type="button" class="flow-step" data-step="3" role="tab" aria-selected="false">
+          <div class="flow-step-top">
+            <span class="step-num">4</span>
+            <svg class="icon-sm" style="color: var(--sky);" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="8.5" cy="7" r="4" />
+              <path d="M17 11l2 2 4-4" />
+            </svg>
+          </div>
+          <div class="flow-step-title">พนักงานรับ หรือ ปฏิเสธ</div>
+          <div class="flow-step-sub">เช็กวิธีทำ+ค่าแรงก่อนตัดสินใจ ปฏิเสธ=฿0</div>
+        </button>
+
+        <button type="button" class="flow-step" data-step="4" role="tab" aria-selected="false">
+          <div class="flow-step-top">
+            <span class="step-num">5</span>
+            <svg class="icon-sm" style="color: var(--amber);" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <div class="flow-step-title">ทำเสร็จกดส่งตรวจงาน</div>
+          <div class="flow-step-sub">กดได้ทั้งบนเว็บและแชท LINE สถานะตรงกัน</div>
+        </button>
+
+        <button type="button" class="flow-step" data-step="5" role="tab" aria-selected="false">
+          <div class="flow-step-top">
+            <span class="step-num">6</span>
+            <svg class="icon-sm" style="color: var(--emerald);" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <rect x="2" y="5" width="20" height="14" rx="2" />
+              <path d="M2 10h20" />
+            </svg>
+          </div>
+          <div class="flow-step-title">ตรวจผ่าน ➔ รอจ่าย ➔ โอนเงิน</div>
+          <div class="flow-step-sub">ไหลเข้ากระเป๋าเงินหน้าหลัก &amp; จบเคส</div>
+        </button>
+      </div>
+
+      <div class="spotlight-box" id="flowSpotlight" aria-live="polite">
+        <!-- Populated by JS -->
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 3: STATE FLOW & SCENARIO SIMULATOR ==================== -->
+    <section class="slide-section" id="sec-states" data-slide-index="2">
+      <h2>ผังสถานะใบงาน และจำลองเหตุการณ์จริง</h2>
+      <p class="section-desc">
+        กดเลือกเส้นทางจำลองด้านล่างแล้วกด <strong>ขั้นถัดไป</strong> เพื่อดูการขยับของสถานะงาน ผลต่อต้นทุนโปรเจกต์ ยอดรอโอนเงินพนักงาน และการแจ้งเตือนในแต่ละจังหวะ
+      </p>
+
+      <div class="panel">
+        <div class="scenario-bar">
+          <div class="seg-group" role="tablist" aria-label="เลือกเส้นทางจำลอง">
+            <button type="button" class="seg-btn active" data-scenario="open_flow">เส้นทางที่ 1: งานว่าง ➔ รับงาน ➔ แก้ไข ➔ จ่ายสำเร็จ</button>
+            <button type="button" class="seg-btn" data-scenario="reject_flow">เส้นทางที่ 2: ระบุพนักงาน ➔ ปฏิเสธ (ตัด ฿0) ➔ หาคนแทน</button>
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-sm" id="simPrev">ย้อนกลับ</button>
+            <button type="button" class="btn btn-brand btn-sm" id="simNext">ขั้นถัดไป</button>
+            <button type="button" class="btn btn-sm" id="simReset">เริ่มใหม่</button>
+          </div>
+        </div>
+
+        <!-- Crisp Vector SVG State Diagram -->
+        <div class="svg-wrap">
+          <svg class="state-svg" viewBox="0 0 980 270" role="img" aria-label="แผนผังสถานะใบงาน 9 สถานะ">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#94A3B8" />
+              </marker>
+              <marker id="arrow-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#BE123C" />
+              </marker>
+              <marker id="arrow-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#C2410C" />
+              </marker>
+            </defs>
+
+            <!-- Connectors -->
+            <path d="M 155 56 L 235 112" stroke="#94A3B8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+            <path d="M 155 150 L 235 130" stroke="#94A3B8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+            <path d="M 90 182 L 90 212" stroke="#BE123C" stroke-width="2" fill="none" marker-end="url(#arrow-rose)" />
+            <path d="M 160 236 C 210 236, 200 72, 160 56" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="4 4" fill="none" marker-end="url(#arrow)" />
+            <path d="M 380 122 L 430 122" stroke="#94A3B8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+            <path d="M 575 122 L 628 122" stroke="#94A3B8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+            <path d="M 780 122 L 826 122" stroke="#94A3B8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+            <!-- Review <-> Revision loop -->
+            <path d="M 505 152 L 505 206" stroke="#C2410C" stroke-width="2" fill="none" marker-end="url(#arrow-orange)" />
+            <path d="M 480 206 L 480 154" stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow)" />
+
+            <!-- Nodes -->
+            <g class="svg-node" data-node="open">
+              <rect x="20" y="26" width="135" height="58" rx="12" fill="#E0F2FE" stroke="#0369A1" stroke-width="1.6" />
+              <text x="87" y="51" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0369A1">งานว่าง</text>
+              <text x="87" y="70" text-anchor="middle" font-size="11" fill="#0C4A6E">ทุกคนเห็นและกดรับได้</text>
+            </g>
+
+            <g class="svg-node" data-node="assigned">
+              <rect x="20" y="122" width="135" height="58" rx="12" fill="#E0E7FF" stroke="#4338CA" stroke-width="1.6" />
+              <text x="87" y="147" text-anchor="middle" font-size="13.5" font-weight="700" fill="#4338CA">รอตอบรับ</text>
+              <text x="87" y="166" text-anchor="middle" font-size="11" fill="#312E81">ระบุพนักงานแล้ว</text>
+            </g>
+
+            <g class="svg-node" data-node="rejected">
+              <rect x="20" y="214" width="135" height="46" rx="11" fill="#FFE4E6" stroke="#BE123C" stroke-width="1.6" />
+              <text x="87" y="235" text-anchor="middle" font-size="13" font-weight="700" fill="#BE123C">ปฏิเสธงาน</text>
+              <text x="87" y="251" text-anchor="middle" font-size="10.5" fill="#881337">ตัดค่าจ้างเป็น ฿0</text>
+            </g>
+
+            <g class="svg-node" data-node="in_progress">
+              <rect x="238" y="92" width="142" height="60" rx="12" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.6" />
+              <text x="309" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#6D28D9">กำลังดำเนินการ</text>
+              <text x="309" y="137" text-anchor="middle" font-size="11" fill="#4C1D95">พนักงานกำลังทำชิ้นงาน</text>
+            </g>
+
+            <g class="svg-node" data-node="pending_review">
+              <rect x="432" y="92" width="142" height="60" rx="12" fill="#FEF3C7" stroke="#B45309" stroke-width="1.6" />
+              <text x="503" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#B45309">รอตรวจสอบ</text>
+              <text x="503" y="137" text-anchor="middle" font-size="11" fill="#78350F">พนักงานกดส่งงานแล้ว</text>
+            </g>
+
+            <g class="svg-node" data-node="revision_requested">
+              <rect x="424" y="208" width="158" height="48" rx="11" fill="#FFEDD5" stroke="#C2410C" stroke-width="1.6" />
+              <text x="503" y="229" text-anchor="middle" font-size="13" font-weight="700" fill="#C2410C">ส่งกลับแก้ไข</text>
+              <text x="503" y="246" text-anchor="middle" font-size="10.5" fill="#7C2D12">แจ้งจุดแก้ ➔ ส่งตรวจใหม่</text>
+            </g>
+
+            <g class="svg-node" data-node="waiting_payout">
+              <rect x="630" y="92" width="150" height="60" rx="12" fill="#DCFCE7" stroke="#0D652D" stroke-width="1.6" />
+              <text x="705" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0D652D">เสร็จสิ้น (รอจ่าย)</text>
+              <text x="705" y="137" text-anchor="middle" font-size="11" fill="#14532D">ผ่านตรวจ ➔ เข้ายอดรอโอน</text>
+            </g>
+
+            <g class="svg-node" data-node="paid">
+              <rect x="828" y="92" width="132" height="60" rx="12" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.6" />
+              <text x="894" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F766E">จ่ายสำเร็จ</text>
+              <text x="894" y="137" text-anchor="middle" font-size="11" fill="#134E4A">โอนเงินจบเคสแล้ว</text>
+            </g>
+
+            <g class="svg-node" data-node="cancelled">
+              <rect x="828" y="208" width="132" height="48" rx="11" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 3" />
+              <text x="894" y="229" text-anchor="middle" font-size="12.5" font-weight="700" fill="#475569">ยกเลิกงาน</text>
+              <text x="894" y="246" text-anchor="middle" font-size="10.5" fill="#64748B">หัวหน้ายกเลิก (฿0)</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="sim-steps-strip" id="simStepsStrip"></div>
+        <div id="simNarrative" style="font-size: 0.94rem; color: var(--ink); margin-bottom: 14px; font-weight: 500;"></div>
+
+        <div class="impact-grid" id="simImpactGrid">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 4: INTERACTIVE UI MOCKUP PREVIEW ==================== -->
+    <section class="slide-section" id="sec-screens" data-slide-index="3">
+      <h2>ตัวอย่างหน้าจอใช้งานจริง แยกตามบทบาท</h2>
+      <p class="section-desc">
+        สลับแท็บเพื่อดูหน้าจอในมุมมองหน้าแผนงาน มุมมองพนักงาน และมุมมองหัวหน้างาน <em>(ข้อมูลตัวอย่างจำลองเพื่อการนำเสนอ — ไม่เชื่อมต่อฐานข้อมูลจริง)</em>
+      </p>
+
+      <div style="margin-bottom: 16px;">
+        <div class="seg-group" role="tablist" aria-label="เลือกมุมมองหน้าจอ">
+          <button type="button" class="seg-btn active" data-screen-tab="plans">1. หน้าแผนงาน (แยกตาราง 3.3A / 3.3B)</button>
+          <button type="button" class="seg-btn" data-screen-tab="worker">2. มุมมองพนักงาน (งาน + Home + วิธีทำ)</button>
+          <button type="button" class="seg-btn" data-screen-tab="manager">3. มุมมองหัวหน้างาน (รวมทุกงาน + เพิ่มงานเร็ว)</button>
+        </div>
+      </div>
+
+      <!-- TAB A: PLANS 3.3A vs 3.3B -->
+      <div class="tab-pane active panel" id="pane-plans">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
+          <div>
+            <h3>โปรเจกต์ตัวอย่าง: #P-0392 เค้กเงินและแบ็กดรอปงานวันเกิดศิลปิน</h3>
+            <div style="font-size: 0.84rem; color: var(--ink-muted);">
+              ลำดับตัวเลขการเงินมาตรฐาน 4 ขั้นตอน — ลองกดปุ่ม <strong>"จำลองน้าแนนปฏิเสธงาน"</strong> ในตาราง 3.3B เพื่อดูระบบตัดยอดและคำนวณกำไรใหม่สดๆ
+            </div>
+          </div>
+          <span class="badge b-slate">ข้อมูลจำลอง</span>
+        </div>
+
+        <div class="finance-strip" id="mockFinanceStrip">
+          <div class="fin-cell">
+            <div class="fin-title">1. เงินศิลปิน (ส่งต่อไม่หักกำไร)</div>
+            <div class="fin-num tabular" style="color: var(--indigo);">฿20,000</div>
+          </div>
+          <div class="fin-cell">
+            <div class="fin-title">2. รายได้ (ค่าจ้างจากลูกค้า)</div>
+            <div class="fin-num tabular" style="color: var(--emerald);">฿12,500</div>
+          </div>
+          <div class="fin-cell">
+            <div class="fin-title">3. ค่าใช้จ่ายรวม (3.3A + 3.3B)</div>
+            <div class="fin-num tabular" style="color: var(--rose);" id="mockTotalCost">฿3,850</div>
+          </div>
+          <div class="fin-cell profit">
+            <div class="fin-title" style="color: #0D652D;">4. กำไรสุทธิ</div>
+            <div class="fin-num tabular" id="mockNetProfit">฿8,650</div>
+          </div>
+        </div>
+
+        <div style="margin-bottom: 18px;">
+          <div style="font-size: 0.86rem; font-weight: 700; margin-bottom: 8px; color: var(--ink);">
+            3.3A รายจ่ายทั่วไป / ซื้อวัสดุ (ตารางเดิม ไม่ปนกับงานจ้างพนักงาน)
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>วันที่</th>
+                  <th>หมวดหมู่</th>
+                  <th>รายการวัสดุ</th>
+                  <th class="num-col">จำนวน</th>
+                  <th class="num-col">ยอดรวม</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>15 ธ.ค. 69</td>
+                  <td>ค่าอุปกรณ์</td>
+                  <td>แผ่นโฟมไดคัท + ดอกไม้ตกแต่ง</td>
+                  <td class="num-col">1 ชุด</td>
+                  <td class="num-col">฿2,400</td>
+                </tr>
+                <tr>
+                  <td>15 ธ.ค. 69</td>
+                  <td>ค่าเดินทาง</td>
+                  <td>รถขนส่งติดตั้งหน้างาน</td>
+                  <td class="num-col">1 เที่ยว</td>
+                  <td class="num-col">฿800</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+            <div style="font-size: 0.86rem; font-weight: 700; color: var(--brand);">
+              3.3B มอบหมายงานและค่าจ้างพนักงาน (ตารางใหม่ เชื่อมคลังวิธีทำและสถานะงานสด)
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" id="btnToggleRejectDemo">จำลองน้าแนนปฏิเสธงาน</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>วันที่จ่าย / เดดไลน์</th>
+                  <th>พนักงาน</th>
+                  <th>งาน &amp; วิธีทำ (Tutorial)</th>
+                  <th class="num-col">จำนวน</th>
+                  <th class="num-col">ค่าตอบแทน</th>
+                  <th>สถานะ</th>
+                </tr>
+              </thead>
+              <tbody id="mock33bBody">
+                <!-- Rendered by JS -->
+              </tbody>
+            </table>
+          </div>
+          <div class="reject-notice" id="mockRejectBanner" style="display: none;">
+            <span>
+              <strong>แจ้งเตือน:</strong> น้าแนนปฏิเสธงานนี้ (เหตุผล: ติดธุระด่วน) — ระบบตัดค่าตอบแทนของน้าแนนเป็น <strong>฿0</strong> และหักออกจากต้นทุนแผนงานแล้ว
+            </span>
+            <span style="display: inline-flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-sm" id="btnReopenPoolDemo">ปล่อยเป็นงานว่าง</button>
+              <button type="button" class="btn btn-brand btn-sm" id="btnReassignDemo">มอบหมายคนใหม่</button>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB B: WORKER VIEW -->
+      <div class="tab-pane panel" id="pane-worker">
+        <div class="split-2">
+          <div>
+            <div class="app-bar-mock">
+              <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.92rem;">
+                <svg class="icon" style="color: var(--brand);" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <rect x="2" y="7" width="20" height="14" rx="2" />
+                  <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
+                </svg>
+                <span>เมนู: งาน</span>
+                <span class="unread-badge" title="งานใหม่ที่ยังไม่ได้อ่าน">3</span>
+              </div>
+
+              <div class="period-pills" aria-label="ตัวกรองช่วงเวลา">
+                <span class="period-pill">รายวัน</span>
+                <span class="period-pill">รายสัปดาห์</span>
+                <span class="period-pill active">รายเดือน</span>
+              </div>
+            </div>
+
+            <div style="font-size: 0.8rem; color: var(--ink-muted); margin-bottom: 12px;">
+              จำกัดการดูเฉพาะ <strong>รายวัน / รายสัปดาห์ / รายเดือน</strong> (ไม่มีปุ่ม "ทั้งหมด") เพื่อให้แอปโหลดไวและประหยัดการใช้งานคลาวด์
+            </div>
+
+            <div style="border: 1px solid var(--border); border-radius: 14px; padding: 16px; background: #FFFDFB;">
+              <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                <div>
+                  <span class="badge b-violet">กำลังดำเนินการ</span>
+                  <h3 style="margin-top: 8px;">พับธนบัตรผีเสื้อ (งาน #P-0392)</h3>
+                  <div style="font-size: 0.84rem; color: var(--ink-secondary);">
+                    จำนวน <strong>50 ตัว</strong> · ใช้ธนบัตร 1 ใบ/ตัว · เดดไลน์ <strong>18 ธ.ค. 17:00 น.</strong>
+                  </div>
+                </div>
+                <div style="text-align: right;">
+                  <div style="font-size: 0.75rem; color: var(--ink-muted);">ค่าตอบแทนของคุณ</div>
+                  <div class="tabular" style="font-size: 1.35rem; font-weight: 700; color: var(--emerald);">฿250</div>
+                  <div style="font-size: 0.74rem; color: var(--ink-muted);">(฿5 / ตัว)</div>
+                </div>
+              </div>
+
+              <div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;">
+                <span class="badge b-slate">
+                  <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                  ซ่อนราคาขายลูกค้าและกำไรร้าน
+                </span>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-soft btn-sm" id="btnToggleTutorial">เปิดดูวิธีทำ (Tutorial)</button>
+                  <button type="button" class="btn btn-brand btn-sm" id="btnWorkerSubmitDemo">ส่งตรวจงาน</button>
+                </div>
+              </div>
+
+              <div class="tutorial-drawer" id="mockTutorialDrawer">
+                <div style="font-weight: 700; font-size: 0.9rem; margin-bottom: 6px;">คลังวิธีทำ: พับธนบัตรเป็นผีเสื้อ</div>
+                <ol style="margin: 0; padding-left: 18px; font-size: 0.84rem; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 4px;">
+                  <li>เตรียมธนบัตรใหม่ 1 ใบต่อผีเสื้อ 1 ตัว (ไม่พับยับตรงกลางใบ)</li>
+                  <li>พับทแยงสามเหลี่ยมสองฝั่งแล้วจีบตรงกลางให้ปีกบนกว้างกว่าปีกล่าง</li>
+                  <li>รัดด้วยลวดสีทองแล้วจัดเรียงลงกล่องชุดละ 10 ตัว</li>
+                </ol>
+                <div class="video-placeholder">
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="width: 36px; height: 36px; border-radius: 50%; background: var(--brand); display: grid; place-items: center;">
+                      <svg class="icon-sm" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                    </span>
+                    <div>
+                      <div style="font-weight: 600; font-size: 0.86rem;">วิดีโอสอนพับผีเสื้อ (ความยาว 2:15 นาที)</div>
+                      <div style="font-size: 0.75rem; color: #D4D4D8;">รองรับทั้งคลิป YouTube และวิดีโอที่อัปโหลดเข้าโฟลเดอร์ Tutorial บน Google Drive</div>
+                    </div>
+                  </div>
+                  <span class="badge b-sky">เล่นได้ในหน้าเดียว</span>
+                </div>
+              </div>
+
+              <div id="workerSubmitToast" style="display: none; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--amber-soft); color: var(--amber); font-size: 0.84rem; font-weight: 600;">
+                ส่งตรวจงานเรียบร้อย — สถานะเปลี่ยนเป็น "รอตรวจสอบ" และแจ้งเตือนเข้า Discord หัวหน้างานแล้ว
+              </div>
+            </div>
+          </div>
+
+          <!-- Upgraded Home Screen Preview -->
+          <div>
+            <div style="font-weight: 700; font-size: 0.92rem; margin-bottom: 10px; color: var(--ink);">
+              หน้าหลัก (Home) ที่อัปเกรดเพิ่มการ์ดงานด่วน
+            </div>
+            <div class="wallet-hero">
+              <div class="muted-on-brand">สวัสดี, น้าแนน · ยอดค่าจ้างที่ตรวจผ่านแล้วรอรับโอน</div>
+              <div class="wallet-amount tabular">฿1,450</div>
+              <div style="display: flex; gap: 16px; font-size: 0.78rem; color: #FFE4E6; flex-wrap: wrap;">
+                <span>เหมาทั้งวัน: ฿600</span>
+                <span>ชิ้นงานตรวจผ่าน: ฿850</span>
+                <span>รับเงินแล้ว: ฿1,200</span>
+              </div>
+            </div>
+
+            <div style="border: 1px solid var(--border); border-radius: 14px; padding: 14px; background: var(--surface);">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <strong style="font-size: 0.88rem;">งานของฉันเดือนนี้</strong>
+                <span class="badge b-orange">มี 1 งานต้องแก้ไข</span>
+              </div>
+              <div class="mini-kpis">
+                <div class="mini-kpi"><strong class="tabular">2</strong><span>กำลังทำ</span></div>
+                <div class="mini-kpi"><strong class="tabular">1</strong><span>รอตรวจสอบ</span></div>
+                <div class="mini-kpi"><strong class="tabular" style="color: var(--rose);">1</strong><span>ใกล้เดดไลน์</span></div>
+              </div>
+              <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.82rem; color: var(--ink-secondary);">
+                สำหรับหัวหน้างาน: การ์ดนี้จะมีสวิตช์สลับเป็น <strong>"ภาพรวมทีม"</strong> แสดงยอด <em>รอตรวจ / ถูกปฏิเสธ / งานว่าง / รอจ่าย</em> กดข้ามไปจัดการได้ทันที
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB C: MANAGER HUB -->
+      <div class="tab-pane panel" id="pane-manager">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+          <div>
+            <h3>ศูนย์รวมงานทุกโปรเจกต์ (มุมมองหัวหน้างาน)</h3>
+            <div style="font-size: 0.84rem; color: var(--ink-muted);">
+              ไม่ต้องไล่เปิดดูทีละโปรเจกต์ — กดเลือกปุ่มสถานะด้านล่างเพื่อกรองคิวงานของทุกคนได้ทันที
+            </div>
+          </div>
+          <button type="button" class="btn btn-brand btn-sm" id="btnToggleQuickAdd">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14" /></svg>
+            <span>+ เพิ่มงาน (จำลอง 2 ขั้น)</span>
+          </button>
+        </div>
+
+        <div class="filter-chips" id="managerFilterChips">
+          <button type="button" class="chip-btn active" data-filter="all">เดือนนี้ทั้งหมด (6)</button>
+          <button type="button" class="chip-btn" data-filter="pending_review">รอตรวจสอบ (2)</button>
+          <button type="button" class="chip-btn" data-filter="rejected">ถูกปฏิเสธ (1)</button>
+          <button type="button" class="chip-btn" data-filter="open">งานว่าง (1)</button>
+          <button type="button" class="chip-btn" data-filter="in_progress">กำลังทำ (1)</button>
+          <button type="button" class="chip-btn" data-filter="waiting_payout">เสร็จสิ้น รอจ่าย (1)</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>โปรเจกต์</th>
+                <th>ชิ้นงาน</th>
+                <th>พนักงาน</th>
+                <th>เดดไลน์</th>
+                <th class="num-col">ค่าตอบแทน</th>
+                <th>สถานะ</th>
+              </tr>
+            </thead>
+            <tbody id="managerTableBody">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <div class="quick-add-panel" id="mockQuickAddPanel" style="display: none;">
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+            <strong style="color: var(--brand); font-size: 0.92rem;">ตัวอย่างหน้าต่าง "+ เพิ่มงาน" (จบใน 5 วินาทีในหน้าต่างเดียว)</strong>
+            <span class="badge b-slate">มีปุ่มลัด "เปิดหน้าโปรเจกต์เต็ม" ถ้าต้องแก้ส่วนอื่น</span>
+          </div>
+          <div class="form-grid">
+            <div class="mock-field">
+              <label>ขั้นที่ 1 — เลือกโปรเจกต์ (พิมพ์ชื่อหรือรหัส เรียงล่าสุดก่อน)</label>
+              <strong>#P-0392 เค้กเงินวันเกิดศิลปิน (ล่าสุด)</strong>
+            </div>
+            <div class="mock-field">
+              <label>ขั้นที่ 2 — เลือกวิธีทำ (Tutorial ดึงค่าแรงอัตโนมัติ)</label>
+              <strong>พับธนบัตรผีเสื้อ (฿5 / ตัว)</strong>
+            </div>
+            <div class="mock-field">
+              <label>ผู้รับผิดชอบ &amp; ค่าตอบแทน</label>
+              <strong>เว้นว่าง = งานว่าง · เว้นราคา = ฿0 รอแจ้ง</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 5: LINE MULTI-BOT & DISCORD LIVE SIMULATOR ==================== -->
+    <section class="slide-section" id="sec-channels" data-slide-index="4">
+      <h2>จำลองการใช้งานจริง: LINE Multi-Bot (ประหยัดโควต้า) และ Discord หัวหน้างาน</h2>
+      <p class="section-desc">
+        ลองกดปุ่ม <strong>รับงานนี้</strong>, <strong>ส่งตรวจงาน</strong> หรือปุ่มคำถามด่วนด้านล่างมือถือ LINE เพื่อดูการทำงานจริงควบคู่กับห้อง Discord ผู้บริหารฝั่งขวา
+      </p>
+
+      <div class="scenario-bar">
+        <div class="seg-group" role="tablist" aria-label="โหมดจำลองการกดรับงานว่าง">
+          <button type="button" class="seg-btn active" data-claim-mode="first">กรณีรับทันคนแรก (ได้งาน)</button>
+          <button type="button" class="seg-btn" data-claim-mode="taken">กรณีมีคนอื่นรับตัดหน้าไปแล้ว (ขึ้นการ์ดสีเทา)</button>
+        </div>
+        <button type="button" class="btn btn-sm" id="btnResetChatSim">เริ่มจำลองแชทใหม่</button>
+      </div>
+
+      <div class="dual-sim">
+        <!-- Left: LINE Bot Phone -->
+        <div class="phone-shell">
+          <div class="phone-header">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="width: 28px; height: 28px; border-radius: 50%; background: var(--line); display: grid; place-items: center; font-weight: 700; font-size: 0.78rem;">L</span>
+              <div>
+                <div style="font-weight: 700; font-size: 0.9rem;">บอท: งานน้าแนน (@nan-f2u)</div>
+                <div style="font-size: 0.72rem; color: #CBD5E1;">ผูกบัญชีกับพนักงานอัตโนมัติ</div>
+              </div>
+            </div>
+            <span class="badge b-line">1 บอท/คน = 300 ฟรี/เดือน</span>
+          </div>
+
+          <div class="phone-quota">
+            <span class="badge b-amber tabular" id="linePushCounter">Push เดือนนี้: 1 / 300</span>
+            <span class="badge b-emerald tabular" id="lineReplyCounter">Reply ตอบกลับฟรี: 0 ครั้ง (ไม่เสียโควต้า)</span>
+          </div>
+
+          <div class="chat-body" id="lineChatBody">
+            <!-- Populated by JS -->
+          </div>
+
+          <div class="quick-reply-bar" aria-label="ปุ่มพิมพ์ถามบอทฟรี">
+            <span style="width: 100%; font-size: 0.73rem; color: var(--ink-muted); font-weight: 600;">
+              ลองกดพิมพ์ถามบอท (ตอบกลับฟรี 0 โควต้า):
+            </span>
+            <button type="button" class="qr-chip" data-qr="งานว่าง">งานว่าง</button>
+            <button type="button" class="qr-chip" data-qr="งานค้าง">งานค้าง</button>
+            <button type="button" class="qr-chip" data-qr="งานแก้ไข">งานแก้ไข</button>
+            <button type="button" class="qr-chip" data-qr="ยอดเงิน">ยอดเงิน</button>
+            <button type="button" class="qr-chip" data-qr="วิธีทำ">วิธีทำ</button>
+          </div>
+        </div>
+
+        <!-- Right: Discord Manager Feed -->
+        <div class="discord-shell">
+          <div class="discord-header">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="width: 28px; height: 28px; border-radius: 8px; background: var(--discord); display: grid; place-items: center; font-weight: 700; font-size: 0.8rem;">#</span>
+              <div>
+                <div style="font-weight: 700; font-size: 0.9rem;">แจ้งเตือนงาน-flower2u</div>
+                <div style="font-size: 0.72rem; color: #949BA4;">ห้องภาพรวมสำหรับผู้บริหารและหัวหน้างาน</div>
+              </div>
+            </div>
+            <span class="badge b-discord">ฟรี ไม่จำกัดข้อความ</span>
+          </div>
+
+          <div class="discord-feed" id="discordFeed">
+            <!-- Populated by JS -->
+          </div>
+
+          <div class="discord-footer">
+            <span style="font-size: 0.78rem; color: #B5BAC1;">ทุกการกดรับ / ปฏิเสธ / ส่งตรวจ จะเด้งมาที่นี่ทันที</span>
+            <button type="button" class="btn btn-sm" id="btnDiscordSummary" style="background: var(--discord); border-color: var(--discord); color: #FFFFFF;">
+              ส่งสรุปภาพรวมงานวันนี้
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 6: BUSINESS VALUE, PERMISSIONS & ROADMAP ==================== -->
+    <section class="slide-section" id="sec-summary" data-slide-index="5">
+      <h2>ความคุ้มค่า การคุมสิทธิ์ และแผนการพัฒนา 6 ระยะ</h2>
+      <p class="section-desc">
+        ออกแบบให้ใช้งานได้จริงในระยะยาว คุมงบประมาณรายเดือนได้ และปกป้องข้อมูลความลับทางธุรกิจของร้าน
+      </p>
+
+      <div class="pillars">
+        <div class="panel">
+          <h3>คุมค่าใช้จ่าย LINE และคลาวด์ได้จริง</h3>
+          <ul class="compare-list" style="margin-top: 12px;">
+            <li>
+              <svg class="icon-sm" style="color: var(--line-dark); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5" /></svg>
+              <span><strong>LINE Multi-Bot:</strong> ตั้งบอทแยกหลายตัวได้ในหน้าตั้งค่า (10 คน = โควต้าส่งแจ้งเตือนฟรีรวม 3,000 ข้อความ/เดือน) พร้อมเก็บรูป QR เพิ่มเพื่อนในระบบให้พนักงานสแกนง่าย</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--line-dark); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5" /></svg>
+              <span><strong>Reply ฟรีไม่จำกัด:</strong> การกดรับงาน กดส่งตรวจ หรือพิมพ์ถามสถานะในแชท ไม่นับโควต้า 300 ข้อความ</span>
+            </li>
+            <li>
+              <svg class="icon-sm" style="color: var(--emerald); margin-top: 3px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5" /></svg>
+              <span><strong>ประหยัดคลาวด์เต็มที่:</strong> จำกัดช่วงดูงานเฉพาะ วัน/สัปดาห์/เดือน และเก็บรูป/วิดีโอวิธีทำทั้งหมดไว้บน Google Drive หรือ YouTube</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="panel">
+          <h3>การแบ่งสิทธิ์การเข้าถึง (ตั้งค่าได้ใน Settings)</h3>
+          <div class="table-wrap" style="margin-top: 12px;">
+            <table style="min-width: 360px;">
+              <thead>
+                <tr>
+                  <th>บทบาท</th>
+                  <th>สิ่งที่มองเห็นและทำได้</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>พนักงาน / คนนอก</strong></td>
+                  <td>เห็นเฉพาะงานตัวเอง + งานว่าง · ดูวิธีทำ · กดรับ/ปฏิเสธ/ส่งตรวจ · ดูยอดเงินตัวเอง (ไม่เห็นราคาขายลูกค้า/กำไรร้าน)</td>
+                </tr>
+                <tr>
+                  <td><strong>หัวหน้างาน</strong></td>
+                  <td>เห็นงานของทุกคน · เพิ่ม/แก้/ยกเลิกงาน · ตรวจงาน/ส่งกลับแก้ไข · อนุมัติรอจ่าย · มอบหมายคนใหม่เมื่อถูกปฏิเสธ</td>
+                </tr>
+                <tr>
+                  <td><strong>เจ้าของร้าน / แอดมิน</strong></td>
+                  <td>ทำได้ทั้งหมด + จัดการคลังวิธีทำ · ตั้งค่าสิทธิ์ทุกบทบาท · เพิ่ม/จัดการ LINE Bots และ Discord Webhook</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="margin-bottom: 12px;">ลำดับการพัฒนา 6 ระยะ (พร้อมส่งมอบทีละขั้นอย่างปลอดภัย)</h3>
+      <div class="roadmap-strip">
+        <div class="phase-box">
+          <span class="phase-tag">ระยะที่ 1</span>
+          <div class="phase-name">วางฐานข้อมูลและสิทธิ์</div>
+          <div class="phase-desc">สร้างตารางใบงาน คลังวิธีทำ ระบบป้องกันแย่งรับงาน และการแยกสิทธิ์</div>
+        </div>
+        <div class="phase-box">
+          <span class="phase-tag">ระยะที่ 2</span>
+          <div class="phase-name">ระบบคำนวณและอัปคลิป</div>
+          <div class="phase-desc">เชื่อมคำนวณต้นทุน/ค่าจ้าง และรองรับอัปโหลดคลิปใหญ่ขึ้น Google Drive</div>
+        </div>
+        <div class="phase-box">
+          <span class="phase-tag">ระยะที่ 3</span>
+          <div class="phase-name">สร้างหน้างาน &amp; วิธีทำ</div>
+          <div class="phase-desc">พัฒนาหน้า "คลังวิธีทำ", หน้า "งาน", การ์ดหน้าหลัก และหน้าตั้งค่าบอท</div>
+        </div>
+        <div class="phase-box">
+          <span class="phase-tag">ระยะที่ 4</span>
+          <div class="phase-name">เชื่อมแผนงาน &amp; การเงิน</div>
+          <div class="phase-desc">เสียบตาราง 3.3B ในแผนงาน จุดแจ้งเตือนบนเมนู และซิงก์หน้าจ่ายค่าจ้าง</div>
+        </div>
+        <div class="phase-box">
+          <span class="phase-tag">ระยะที่ 5</span>
+          <div class="phase-name">เชื่อม LINE &amp; Discord</div>
+          <div class="phase-desc">เปิดใช้งานบอทหลายตัว การ์ดกดรับ/ส่งตรวจ พิมพ์ถามฟรี และแจ้งเตือน Discord</div>
+        </div>
+        <div class="phase-box">
+          <span class="phase-tag">ระยะที่ 6</span>
+          <div class="phase-name">ทดสอบจริงทุกหน้าจอ</div>
+          <div class="phase-desc">ตรวจใช้งานจริงบนมือถือ แท็บเล็ต คอมพิวเตอร์ ครบทุกบทบาทก่อนเปิดใช้</div>
+        </div>
+      </div>
+
+      <p class="footer-note" style="margin-top: 28px;">
+        Flower2U Work Hub · เอกสารนำเสนอแนวทางการทำงาน (ข้อมูลตัวอย่างจำลองเพื่อการนำเสนอ ไม่เชื่อมต่อระบบจริง)
+      </p>
+    </section>
+
+  </main>
+
+  <!-- Slide Deck Floating Controls -->
+  <div class="slide-controls no-print" id="slideControls" aria-label="ตัวควบคุมสไลด์">
+    <button type="button" id="btnSlidePrev">ก่อนหน้า</button>
+    <span class="slide-counter tabular" id="slideCounter">1 / 6</span>
+    <button type="button" id="btnSlideNext">ถัดไป</button>
+  </div>
+
+  <script>
+    (function () {
+      // ==================== 1. SLIDE / SCROLL MODE ====================
+      const sections = Array.from(document.querySelectorAll('.slide-section'));
+      const navLinks = Array.from(document.querySelectorAll('.nav-link'));
+      const btnToggleMode = document.getElementById('btnToggleMode');
+      const modeLabel = document.getElementById('modeLabel');
+      const btnSlidePrev = document.getElementById('btnSlidePrev');
+      const btnSlideNext = document.getElementById('btnSlideNext');
+      const slideCounter = document.getElementById('slideCounter');
+      let isSlideMode = false;
+      let currentSlide = 0;
+
+      function renderSlideState() {
+        sections.forEach((sec, idx) => {
+          sec.classList.toggle('is-current', idx === currentSlide);
+        });
+        navLinks.forEach((link, idx) => {
+          link.classList.toggle('active', idx === currentSlide);
+        });
+        slideCounter.textContent = (currentSlide + 1) + ' / ' + sections.length;
+        btnSlidePrev.disabled = currentSlide === 0;
+        btnSlideNext.disabled = currentSlide === sections.length - 1;
+      }
+
+      btnToggleMode.addEventListener('click', () => {
+        isSlideMode = !isSlideMode;
+        document.body.classList.toggle('slide-mode', isSlideMode);
+        btnToggleMode.setAttribute('aria-pressed', String(isSlideMode));
+        modeLabel.textContent = isSlideMode ? 'โหมดเลื่อนอ่าน' : 'โหมดสไลด์';
+        renderSlideState();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      btnSlidePrev.addEventListener('click', () => {
+        if (currentSlide > 0) {
+          currentSlide--;
+          renderSlideState();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+
+      btnSlideNext.addEventListener('click', () => {
+        if (currentSlide < sections.length - 1) {
+          currentSlide++;
+          renderSlideState();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+
+      navLinks.forEach((link) => {
+        link.addEventListener('click', (e) => {
+          const idx = Number(link.getAttribute('data-slide'));
+          currentSlide = idx;
+          if (isSlideMode) {
+            e.preventDefault();
+            renderSlideState();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else {
+            navLinks.forEach((l, i) => l.classList.toggle('active', i === idx));
+          }
+        });
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (!isSlideMode) return;
+        if (e.key === 'ArrowRight' && currentSlide < sections.length - 1) {
+          currentSlide++;
+          renderSlideState();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (e.key === 'ArrowLeft' && currentSlide > 0) {
+          currentSlide--;
+          renderSlideState();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+
+      document.getElementById('btnPrint').addEventListener('click', () => window.print());
+
+      // ==================== 2. 6-STEP FLOW SPOTLIGHT ====================
+      const flowData = [
+        {
+          title: 'ขั้นที่ 1: เตรียมคลังวิธีทำ (Tutorial) ไว้ล่วงหน้า',
+          desc: 'หัวหน้าหรือแอดมินเพิ่มรายการงานที่ทำบ่อย เช่น "พับธนบัตรเป็นผีเสื้อ" พร้อมขั้นตอน รูปประกอบ คลิป YouTube หรืออัปโหลดวิดีโอตรงเข้าโฟลเดอร์ Tutorial บน Google Drive และตั้งค่าแรงมาตรฐานไว้ได้เลย เพื่อไม่ต้องมานั่งจำหรือพิมพ์ซ้ำทุกงาน',
+          actor: 'เจ้าของร้าน / แอดมิน (ตามสิทธิ์ที่ตั้งไว้)',
+          place: 'เมนูใหม่: คลังวิธีทำ (Tutorials)',
+          impact: 'ช่วยดึงค่าตอบแทนมาตรฐานและวิธีทำมาใส่ใบงานอัตโนมัติใน 1 คลิก แต่ยังแก้ไขราคาเฉพาะใบงานได้อิสระ'
+        },
+        {
+          title: 'ขั้นที่ 2: มอบหมายงานลงโปรเจกต์ (ตาราง 3.3B หรือปุ่ม + เพิ่มงาน)',
+          desc: 'สามารถเพิ่มใบงานได้ 2 ทาง: เพิ่มตรงในหน้าแผนงาน (ตาราง 3.3B แยกจากซื้อของ 3.3A) หรือกดปุ่ม "+ เพิ่มงาน" ที่หน้าเมนู "งาน" แล้วเลือกโปรเจกต์ (เรียงล่าสุดก่อน) กรอกจำนวน เดดไลน์ ระบุพนักงาน หรือเว้นว่างไว้เป็น "งานว่าง" และเว้นค่าจ้างเป็น ฿0 รอแจ้งทีหลังได้',
+          actor: 'หัวหน้างาน / Manager',
+          place: 'หน้าแผนงาน (3.3B) หรือ หน้าเมนู "งาน"',
+          impact: 'ยอดค่าจ้างที่ตั้งไว้จะถูกนับรวมเข้าต้นทุนแผนงานทันที เพื่อให้เห็นกำไรสุทธิล่วงหน้า (ยังไม่เข้ายอดโอนจนกว่าจะตรวจผ่าน)'
+        },
+        {
+          title: 'ขั้นที่ 3: ส่งแจ้งเตือนอัตโนมัติเข้า LINE พนักงาน และ Discord หัวหน้า',
+          desc: 'หากระบุชื่อพนักงาน ระบบส่งการ์ดงานเข้า LINE บอทของพนักงานคนนั้นทันที หากเป็น "งานว่าง" บอทจะกระจายแจ้งเตือนให้พนักงานทุกคนที่มีสิทธิ์กดรับงาน พร้อมจุดตัวเลขแจ้งเตือนสีแดงบนเมนู "งาน" ในเว็บแอป และส่งการ์ดอัปเดตเข้าห้อง Discord หัวหน้างานด้วย',
+          actor: 'ระบบแจ้งเตือนอัตโนมัติ',
+          place: 'LINE Multi-Bot (พนักงาน) + Discord (หัวหน้า) + จุดแดงบนเว็บ',
+          impact: 'ใช้โควต้า Push เฉพาะเหตุการณ์สำคัญ และแต่ละบอทแยกโควต้าฟรีคนละ 300 ข้อความ/เดือน'
+        },
+        {
+          title: 'ขั้นที่ 4: พนักงานดูวิธีทำกับค่าแรง แล้วกดรับ หรือ ปฏิเสธ',
+          desc: 'พนักงานและคนนอกเปิดดูรายละเอียดงาน คลิปวิธีทำ เดดไลน์ และค่าตอบแทนอย่างชัดเจนเพื่อตัดสินใจว่าคุ้มหรือไม่ หากเป็นงานว่างใครกดรับก่อนได้สิทธิ์ทันที (คนกดทีหลังจะขึ้นการ์ดสีเทาว่ามีคนรับแล้วโดยไม่บอกชื่อคนรับ) หากเป็นงานระบุตัวแล้วพนักงานกดปฏิเสธ ระบบตัดค่าจ้างคนนี้เป็น ฿0 ทันที',
+          actor: 'พนักงาน / คนนอกที่รับงาน',
+          place: 'แชท LINE Bot (Reply ฟรี) หรือ หน้าเมนู "งาน" บนเว็บ',
+          impact: 'ถ้าปฏิเสธ: ตัดต้นทุนเป็น ฿0 อัตโนมัติและเด้งเตือนหน้าโปรเจกต์ + Discord ให้หัวหน้ากดปล่อยเป็นงานว่างหรือมอบคนใหม่ได้ทันที'
+        },
+        {
+          title: 'ขั้นที่ 5: ทำชิ้นงานเสร็จแล้วกด "ส่งตรวจงาน"',
+          desc: 'เมื่อพนักงานทำชิ้นงานครบตามจำนวน สามารถกดปุ่ม "ส่งตรวจงาน" ได้ทั้งจากปุ่มบนการ์ดในแชท LINE หรือบนหน้าเว็บแอป (บนเว็บแนบรูปผลงานได้ด้วย) สถานะจะซิงก์เป็น "รอตรวจสอบ" ตรงกันทั้งสองฝั่งทันที',
+          actor: 'พนักงานเจ้าของงาน',
+          place: 'ปุ่มในแชท LINE (Reply ฟรี) หรือ หน้าเมนู "งาน" / หน้าหลัก Home',
+          impact: 'ฝั่งหัวหน้าขึ้นจุดแจ้งเตือนคิว "รอตรวจสอบ" ที่หน้างาน และเด้งการ์ดสีเหลืองพร้อมลิงก์เปิดตรวจเข้า Discord ทันที'
+        },
+        {
+          title: 'ขั้นที่ 6: หัวหน้าตรวจงาน ➔ ผ่านเป็นรอจ่าย ➔ โอนเงินจบเคส',
+          desc: 'หัวหน้าเปิดคิวรอตรวจในหน้า "งาน" ได้เลยไม่ต้องไล่หาทีละโปรเจกต์ หากยังไม่เรียบร้อยกด "ส่งกลับแก้ไข" พร้อมระบุจุดแก้ให้พนักงานทำใหม่ หากเรียบร้อยกด "ตรวจผ่าน" สถานะเปลี่ยนเป็น "เสร็จสิ้น (รอจ่าย)" และไหลเข้ากระเป๋าเงินหน้าหลัก Home + ระบบจ่ายค่าจ้าง พอโอนเงินแนบสลิปเปลี่ยนเป็น "จ่ายสำเร็จ" ปิดเคสสมบูรณ์',
+          actor: 'หัวหน้างาน & การเงิน',
+          place: 'หน้าเมนู "งาน" และหน้าการเงิน (จ่ายค่าจ้าง)',
+          impact: 'ตัวเลขยอดรอโอนของพนักงานตรงกัน 100% ระหว่างหน้างาน หน้าหลัก Home และระบบจ่ายค่าจ้าง พร้อมแจ้งเตือนโอนเงินสำเร็จ'
+        }
+      ];
+
+      const flowButtons = Array.from(document.querySelectorAll('.flow-step'));
+      const flowSpotlight = document.getElementById('flowSpotlight');
+
+      function renderFlowSpotlight(index) {
+        const item = flowData[index];
+        flowButtons.forEach((btn, i) => {
+          const active = i === index;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-selected', String(active));
+        });
+        flowSpotlight.innerHTML =
+          '<div>' +
+            '<h3>' + item.title + '</h3>' +
+            '<p style="margin: 8px 0 0; font-size: 0.93rem; color: var(--ink-secondary);">' + item.desc + '</p>' +
+          '</div>' +
+          '<div class="meta-rows">' +
+            '<div class="meta-row"><span class="meta-key">ผู้ดำเนินการ</span><span class="meta-val">' + item.actor + '</span></div>' +
+            '<div class="meta-row"><span class="meta-key">ช่องทางที่ใช้</span><span class="meta-val">' + item.place + '</span></div>' +
+            '<div class="meta-row"><span class="meta-key">ผลต่อระบบ</span><span class="meta-val">' + item.impact + '</span></div>' +
+          '</div>';
+      }
+
+      flowButtons.forEach((btn) => {
+        btn.addEventListener('click', () => renderFlowSpotlight(Number(btn.getAttribute('data-step'))));
+      });
+      renderFlowSpotlight(0);
+
+      // ==================== 3. STATE FLOW SIMULATOR ====================
+      const scenarios = {
+        open_flow: [
+          {
+            node: 'open',
+            pill: '1. สร้างงานว่าง',
+            narrative: 'หัวหน้าสร้างใบงาน "พับธนบัตรผีเสื้อ 50 ตัว (฿250)" โดยเว้นชื่อพนักงานไว้เพื่อให้ทุกคนมองเห็นและกดรับได้',
+            statusLabel: 'งานว่าง (รอคนรับ)',
+            projectCost: 'นับเข้าต้นทุนแผนงาน +฿250',
+            payroll: 'ยังไม่เข้ายอดรอโอน (฿0)',
+            notify: 'LINE Push กระจายเข้าบอททุกคน + Discord แจ้งงานใหม่'
+          },
+          {
+            node: 'in_progress',
+            pill: '2. น้าแนนกดรับทันคนแรก',
+            narrative: 'น้าแนนกดปุ่ม "รับงานนี้" ใน LINE เป็นคนแรก ระบบล็อกงานให้ทันที (หากคนอื่นกดตามจะขึ้นการ์ดสีเทาว่ามีคนรับไปแล้ว โดยไม่บอกชื่อน้าแนน)',
+            statusLabel: 'กำลังดำเนินการ',
+            projectCost: 'คงยอดต้นทุนแผนงาน ฿250',
+            payroll: 'ยังไม่เข้ายอดรอโอน (฿0)',
+            notify: 'LINE Reply การ์ดเขียว (ฟรี 0 โควต้า) + Discord แจ้งคนรับงาน'
+          },
+          {
+            node: 'pending_review',
+            pill: '3. กดส่งตรวจงาน',
+            narrative: 'น้าแนนพับครบ 50 ตัวแล้วกด "ส่งตรวจงาน" (จากแชท LINE หรือหน้าเว็บ) สถานะเปลี่ยนเป็นรอตรวจสอบพร้อมกันทุกเครื่อง',
+            statusLabel: 'รอตรวจสอบ',
+            projectCost: 'คงยอดต้นทุนแผนงาน ฿250',
+            payroll: 'ยังไม่เข้ายอดรอโอน (฿0)',
+            notify: 'LINE Reply รอตรวจ (ฟรี 0 โควต้า) + Discord แจ้งหัวหน้าตรวจ'
+          },
+          {
+            node: 'revision_requested',
+            pill: '4. หัวหน้าส่งกลับแก้ไข',
+            narrative: 'หัวหน้าตรวจเจอ 3 ตัวปีกไม่เท่ากัน จึงกด "ส่งกลับแก้ไข" พร้อมโน้ตบอกจุดแก้ ใบงานเด้งแจ้งเตือนกลับไปหาน้าแนน',
+            statusLabel: 'ส่งกลับแก้ไข',
+            projectCost: 'คงยอดต้นทุนแผนงาน ฿250',
+            payroll: 'ยังไม่เข้ายอดรอโอน (฿0)',
+            notify: 'LINE Push แจ้งจุดแก้ไข + จุดแดงหน้างาน + Discord อัปเดต'
+          },
+          {
+            node: 'waiting_payout',
+            pill: '5. แก้เสร็จ ➔ ตรวจผ่าน',
+            narrative: 'น้าแนนแก้และส่งตรวจใหม่ หัวหน้าตรวจเรียบร้อยกด "อนุมัติตรวจผ่าน" งานขึ้น "เสร็จสิ้น (รอจ่าย)" ในขั้นเดียว',
+            statusLabel: 'เสร็จสิ้น (รอจ่าย)',
+            projectCost: 'ต้นทุนแผนงานยืนยันแล้ว ฿250',
+            payroll: 'เข้ายอดรอโอน +฿250 (หน้า Home & ระบบจ่ายค่าจ้าง)',
+            notify: 'Discord แจ้งตรวจผ่าน (พนักงานกดถาม LINE เช็กได้ฟรี)'
+          },
+          {
+            node: 'paid',
+            pill: '6. โอนเงินจ่ายสำเร็จ',
+            narrative: 'การเงินกดโอนเคลียร์ยอดพร้อมแนบสลิป (จากหน้างานหรือหน้าจ่ายค่าจ้าง) ปิดเคสสมบูรณ์ พนักงานเปิดดูสลิปบนหน้าหลัก Home ได้เลย',
+            statusLabel: 'จ่ายสำเร็จ',
+            projectCost: 'ต้นทุนแผนงาน ฿250 (ปิดงบ)',
+            payroll: 'เคลียร์ยอดรับเงินแล้ว ฿250 พร้อมสลิป',
+            notify: 'LINE Push แจ้งโอนเงินสำเร็จ + Discord แจ้งปิดเคส'
+          }
+        ],
+        reject_flow: [
+          {
+            node: 'assigned',
+            pill: '1. มอบหมายระบุตัว',
+            narrative: 'หัวหน้าระบุชื่อ "น้าแนน" ให้ทำชุดพับธนบัตร 50 ตัว ค่าตอบแทน ฿250 เดดไลน์พรุ่งนี้เย็น',
+            statusLabel: 'รอตอบรับ',
+            projectCost: 'นับเข้าต้นทุนแผนงานล่วงหน้า +฿250',
+            payroll: 'ยังไม่เข้ายอดรอโอน (฿0)',
+            notify: 'LINE Push ส่งตรงบอทน้าแนน (1 ข้อความ) + Discord'
+          },
+          {
+            node: 'rejected',
+            pill: '2. น้าแนนกดปฏิเสธ',
+            narrative: 'น้าแนนดูเวลาแล้วทำไม่ทันจึงกด "ปฏิเสธงาน" พร้อมเหตุผล ระบบตัดค่าตอบแทนของน้าแนนเป็น ฿0 อัตโนมัติ และเก็บประวัติไว้ไม่หาย',
+            statusLabel: 'ปฏิเสธงาน',
+            projectCost: 'ตัดออกจากต้นทุนแผนงานทันที (฿0)',
+            payroll: 'ยอดพนักงานคนนี้ = ฿0',
+            notify: 'Discord แจ้งเตือนด่วนสีแดง + แถบเตือนบนหน้าโปรเจกต์'
+          },
+          {
+            node: 'open',
+            pill: '3. หัวหน้าปล่อยเป็นงานว่าง',
+            narrative: 'หัวหน้ากดปุ่ม "ปล่อยเป็นงานว่าง" ใน 1 คลิก เพื่อให้พนักงานคนอื่นที่ว่างช่วยกดรับแทนโดยไม่ต้องสร้างใบงานใหม่',
+            statusLabel: 'งานว่าง (รอคนรับ)',
+            projectCost: 'กลับมานับต้นทุนแผนงาน +฿250',
+            payroll: 'ยังไม่เข้ายอดรอโอน (฿0)',
+            notify: 'LINE Push แจ้งงานว่างเข้าบอทพนักงานทุกคน + Discord'
+          },
+          {
+            node: 'in_progress',
+            pill: '4. พี่เมย์กดรับงานแทน',
+            narrative: 'พี่เมย์เห็นงานว่างใน LINE แล้วกด "รับงานนี้" งานเดินต่อได้ทันทีโดยไม่หลุดเดดไลน์ลูกค้า',
+            statusLabel: 'กำลังดำเนินการ (พี่เมย์)',
+            projectCost: 'ต้นทุนแผนงาน ฿250',
+            payroll: 'รอตรวจผ่านก่อนเข้ายอดโอนของพี่เมย์',
+            notify: 'LINE Reply การ์ดเขียว (ฟรี) + Discord แจ้งพี่เมย์รับงานแล้ว'
+          }
+        ]
+      };
+
+      let activeScenarioKey = 'open_flow';
+      let activeStepIdx = 0;
+      const svgNodes = Array.from(document.querySelectorAll('.svg-node'));
+      const simStepsStrip = document.getElementById('simStepsStrip');
+      const simNarrative = document.getElementById('simNarrative');
+      const simImpactGrid = document.getElementById('simImpactGrid');
+      const simPrev = document.getElementById('simPrev');
+      const simNext = document.getElementById('simNext');
+
+      function renderSimulator() {
+        const list = scenarios[activeScenarioKey];
+        const step = list[activeStepIdx];
+
+        svgNodes.forEach((g) => {
+          const id = g.getAttribute('data-node');
+          g.classList.toggle('is-active', id === step.node);
+          g.classList.toggle('is-dim', id !== step.node);
+        });
+
+        simStepsStrip.innerHTML = list.map((s, idx) =>
+          '<button type="button" class="sim-pill ' + (idx === activeStepIdx ? 'active' : '') + '" data-sim-step="' + idx + '">' + s.pill + '</button>'
+        ).join('');
+
+        simStepsStrip.querySelectorAll('.sim-pill').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeStepIdx = Number(btn.getAttribute('data-sim-step'));
+            renderSimulator();
+          });
+        });
+
+        simNarrative.textContent = step.narrative;
+        simImpactGrid.innerHTML =
+          '<div class="impact-cell"><div class="impact-label">สถานะปัจจุบัน</div><div class="impact-value">' + step.statusLabel + '</div></div>' +
+          '<div class="impact-cell"><div class="impact-label">ต้นทุนโปรเจกต์ (หน้าแผนงาน)</div><div class="impact-value tabular">' + step.projectCost + '</div></div>' +
+          '<div class="impact-cell"><div class="impact-label">ยอดรอโอนพนักงาน (Home / จ่ายเงิน)</div><div class="impact-value tabular">' + step.payroll + '</div></div>' +
+          '<div class="impact-cell"><div class="impact-label">การแจ้งเตือนที่ทำงาน</div><div class="impact-value">' + step.notify + '</div></div>';
+
+        simPrev.disabled = activeStepIdx === 0;
+        simNext.disabled = activeStepIdx === list.length - 1;
+      }
+
+      document.querySelectorAll('[data-scenario]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-scenario]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          activeScenarioKey = btn.getAttribute('data-scenario');
+          activeStepIdx = 0;
+          renderSimulator();
+        });
+      });
+
+      simPrev.addEventListener('click', () => { if (activeStepIdx > 0) { activeStepIdx--; renderSimulator(); } });
+      simNext.addEventListener('click', () => { if (activeStepIdx < scenarios[activeScenarioKey].length - 1) { activeStepIdx++; renderSimulator(); } });
+      document.getElementById('simReset').addEventListener('click', () => { activeStepIdx = 0; renderSimulator(); });
+      renderSimulator();
+
+      // ==================== 4. INTERACTIVE UI PREVIEW TABS ====================
+      document.querySelectorAll('[data-screen-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-screen-tab');
+          document.querySelectorAll('[data-screen-tab]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'pane-' + target));
+        });
+      });
+
+      // Tab A: Plans 3.3B reject toggle & live 4-step profit math
+      let nanState = 'assigned'; // 'assigned' | 'rejected' | 'open' | 'reassigned'
+      const mock33bBody = document.getElementById('mock33bBody');
+      const mockTotalCost = document.getElementById('mockTotalCost');
+      const mockNetProfit = document.getElementById('mockNetProfit');
+      const mockRejectBanner = document.getElementById('mockRejectBanner');
+      const btnToggleRejectDemo = document.getElementById('btnToggleRejectDemo');
+
+      function renderPlansMock() {
+        const base33a = 3200; // 2400 + 800
+        const mayWage = 400;
+        const nanWage = nanState === 'rejected' ? 0 : 250;
+        const totalCost = base33a + mayWage + nanWage;
+        const netProfit = 12500 - totalCost;
+
+        mockTotalCost.textContent = '฿' + totalCost.toLocaleString('th-TH');
+        mockNetProfit.textContent = '฿' + netProfit.toLocaleString('th-TH');
+
+        let nanBadge = '<span class="badge b-indigo">รอตอบรับ</span>';
+        let nanStaff = 'น้าแนน';
+        if (nanState === 'rejected') {
+          nanBadge = '<span class="badge b-rose">ปฏิเสธงาน (ตัด ฿0)</span>';
+          nanStaff = '<span style="text-decoration: line-through; color: var(--ink-muted);">น้าแนน</span>';
+        } else if (nanState === 'open') {
+          nanBadge = '<span class="badge b-sky">งานว่าง (เปิดรับทุกคน)</span>';
+          nanStaff = '<em style="color: var(--sky);">ยังไม่ระบุ (เปิดรับงาน)</em>';
+        } else if (nanState === 'reassigned') {
+          nanBadge = '<span class="badge b-indigo">รอตอบรับ</span>';
+          nanStaff = 'น้องฝ้าย (มอบหมายใหม่)';
+        }
+
+        mock33bBody.innerHTML =
+          '<tr>' +
+            '<td>15 ธ.ค. / <strong>18 ธ.ค.</strong></td>' +
+            '<td>' + nanStaff + '</td>' +
+            '<td>พับธนบัตรผีเสื้อ <span class="badge b-slate">มี Tutorial</span></td>' +
+            '<td class="num-col">50 ตัว</td>' +
+            '<td class="num-col">' + (nanState === 'rejected' ? '<span style="color: var(--rose);">฿0</span>' : '฿250') + '</td>' +
+            '<td>' + nanBadge + '</td>' +
+          '</tr>' +
+          '<tr>' +
+            '<td>15 ธ.ค. / <strong>19 ธ.ค.</strong></td>' +
+            '<td>พี่เมย์</td>' +
+            '<td>ม้วนธนบัตรเค้กเงิน 5 ชั้น <span class="badge b-slate">มี Tutorial</span></td>' +
+            '<td class="num-col">1 ชุด</td>' +
+            '<td class="num-col">฿400</td>' +
+            '<td><span class="badge b-violet">กำลังดำเนินการ</span></td>' +
+          '</tr>' +
+          '<tr>' +
+            '<td>15 ธ.ค. / <strong>20 ธ.ค.</strong></td>' +
+            '<td><em style="color: var(--sky);">ยังไม่ระบุ (งานว่าง)</em></td>' +
+            '<td>จัดช่อดอกไม้ติดธนบัตร</td>' +
+            '<td class="num-col">20 ดอก</td>' +
+            '<td class="num-col"><span style="color: var(--ink-muted);">฿0 (รอแจ้งราคา)</span></td>' +
+            '<td><span class="badge b-sky">งานว่าง</span></td>' +
+          '</tr>';
+
+        mockRejectBanner.style.display = nanState === 'rejected' ? 'flex' : 'none';
+        btnToggleRejectDemo.textContent = nanState === 'rejected' ? 'รีเซ็ตกลับมาเป็นมอบหมายน้าแนน' : 'จำลองน้าแนนปฏิเสธงาน';
+      }
+
+      btnToggleRejectDemo.addEventListener('click', () => {
+        nanState = nanState === 'rejected' ? 'assigned' : 'rejected';
+        renderPlansMock();
+      });
+      document.getElementById('btnReopenPoolDemo').addEventListener('click', () => { nanState = 'open'; renderPlansMock(); });
+      document.getElementById('btnReassignDemo').addEventListener('click', () => { nanState = 'reassigned'; renderPlansMock(); });
+      renderPlansMock();
+
+      // Tab B: Worker Tutorial toggle & Submit
+      const mockTutorialDrawer = document.getElementById('mockTutorialDrawer');
+      const btnToggleTutorial = document.getElementById('btnToggleTutorial');
+      btnToggleTutorial.addEventListener('click', () => {
+        const open = mockTutorialDrawer.style.display !== 'none';
+        mockTutorialDrawer.style.display = open ? 'none' : 'block';
+        btnToggleTutorial.textContent = open ? 'เปิดดูวิธีทำ (Tutorial)' : 'ซ่อนวิธีทำ';
+      });
+      document.getElementById('btnWorkerSubmitDemo').addEventListener('click', () => {
+        document.getElementById('workerSubmitToast').style.display = 'block';
+      });
+
+      // Tab C: Manager Queue Filter & Quick Add
+      const managerRows = [
+        { proj: '#P-0392', task: 'พับธนบัตรผีเสื้อ 50 ตัว', staff: 'น้าแนน', deadline: '18 ธ.ค.', pay: '฿250', status: 'pending_review', label: 'รอตรวจสอบ', badge: 'b-amber' },
+        { proj: '#P-0391', task: 'ม้วนแบงค์เค้ก 3 ชั้น', staff: 'พี่เมย์', deadline: '17 ธ.ค.', pay: '฿350', status: 'pending_review', label: 'รอตรวจสอบ', badge: 'b-amber' },
+        { proj: '#P-0390', task: 'ติดริบบิ้นกล่องอะคริลิก', staff: 'ป้าแดง', deadline: '18 ธ.ค.', pay: '฿0 (ตัดยอด)', status: 'rejected', label: 'ปฏิเสธงาน', badge: 'b-rose' },
+        { proj: '#P-0392', task: 'จัดช่อดอกไม้ติดธนบัตร', staff: 'งานว่าง (ยังไม่ระบุ)', deadline: '20 ธ.ค.', pay: '฿0 (รอแจ้ง)', status: 'open', label: 'งานว่าง', badge: 'b-sky' },
+        { proj: '#P-0389', task: 'พับดอกกุหลาบธนบัตร 30 ดอก', staff: 'น้องฝ้าย', deadline: '19 ธ.ค.', pay: '฿300', status: 'in_progress', label: 'กำลังดำเนินการ', badge: 'b-violet' },
+        { proj: '#P-0388', task: 'พับพัดธนบัตร 40 ชิ้น', staff: 'น้าแนน', deadline: '14 ธ.ค.', pay: '฿280', status: 'waiting_payout', label: 'เสร็จสิ้น (รอจ่าย)', badge: 'b-emerald' }
+      ];
+
+      const managerTableBody = document.getElementById('managerTableBody');
+      function renderManagerTable(filterKey) {
+        const rows = filterKey === 'all' ? managerRows : managerRows.filter((r) => r.status === filterKey);
+        managerTableBody.innerHTML = rows.map((r) =>
+          '<tr>' +
+            '<td><strong>' + r.proj + '</strong></td>' +
+            '<td>' + r.task + '</td>' +
+            '<td>' + r.staff + '</td>' +
+            '<td>' + r.deadline + '</td>' +
+            '<td class="num-col">' + r.pay + '</td>' +
+            '<td><span class="badge ' + r.badge + '">' + r.label + '</span></td>' +
+          '</tr>'
+        ).join('');
+      }
+
+      document.querySelectorAll('#managerFilterChips .chip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#managerFilterChips .chip-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          renderManagerTable(btn.getAttribute('data-filter'));
+        });
+      });
+      renderManagerTable('all');
+
+      const mockQuickAddPanel = document.getElementById('mockQuickAddPanel');
+      document.getElementById('btnToggleQuickAdd').addEventListener('click', () => {
+        const show = mockQuickAddPanel.style.display === 'none';
+        mockQuickAddPanel.style.display = show ? 'block' : 'none';
+      });
+
+      // ==================== 5. LINE MULTI-BOT & DISCORD SIMULATOR ====================
+      const lineChatBody = document.getElementById('lineChatBody');
+      const discordFeed = document.getElementById('discordFeed');
+      const linePushCounter = document.getElementById('linePushCounter');
+      const lineReplyCounter = document.getElementById('lineReplyCounter');
+      let claimMode = 'first'; // 'first' | 'taken'
+      let pushCount = 1;
+      let replyCount = 0;
+      let taskClaimed = false;
+      let taskSubmitted = false;
+
+      function updateCounters() {
+        linePushCounter.textContent = 'Push เดือนนี้: ' + pushCount + ' / 300';
+        lineReplyCounter.textContent = 'Reply ตอบกลับฟรี: ' + replyCount + ' ครั้ง (ไม่เสียโควต้า)';
+      }
+
+      function addDiscordEmbed(color, title, body) {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const el = document.createElement('div');
+        el.className = 'discord-embed';
+        el.innerHTML =
+          '<div class="discord-embed-head">' +
+            '<span class="discord-title"><span class="discord-dot" style="background:' + color + ';"></span>' + title + '</span>' +
+            '<span class="discord-time">วันนี้ ' + hh + ':' + mm + '</span>' +
+          '</div>' +
+          '<div class="discord-body">' + body + '</div>';
+        discordFeed.appendChild(el);
+        discordFeed.scrollTop = discordFeed.scrollHeight;
+      }
+
+      function appendLineHtml(html) {
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = html;
+        lineChatBody.appendChild(wrapper.firstElementChild);
+        lineChatBody.scrollTop = lineChatBody.scrollHeight;
+      }
+
+      function initChatSimulator() {
+        pushCount = 1;
+        replyCount = 0;
+        taskClaimed = false;
+        taskSubmitted = false;
+        updateCounters();
+        lineChatBody.innerHTML = '';
+        discordFeed.innerHTML = '';
+
+        appendLineHtml(
+          '<div class="flex-card">' +
+            '<div class="flex-head open"><span>งานว่างใหม่ (#P-0392)</span><span style="font-size:0.72rem; opacity:0.9;">Push 1 โควต้า</span></div>' +
+            '<div class="flex-body">' +
+              '<strong>พับธนบัตรผีเสื้อ 50 ตัว</strong><br />' +
+              'เดดไลน์: 18 ธ.ค. 17:00 น.<br />' +
+              'ค่าตอบแทน: <strong style="color: var(--emerald);">฿250 (฿5/ตัว)</strong>' +
+            '</div>' +
+            '<div class="flex-actions">' +
+              '<button type="button" class="line-btn primary" id="btnLineClaim">รับงานนี้</button>' +
+            '</div>' +
+          '</div>'
+        );
+
+        document.getElementById('btnLineClaim').addEventListener('click', handleLineClaim);
+
+        addDiscordEmbed(
+          '#0EA5E9',
+          'สร้างงานว่างใหม่ — #P-0392',
+          'ชิ้นงาน: <strong>พับธนบัตรผีเสื้อ 50 ตัว</strong> · ค่าตอบแทน ฿250 · กระจายแจ้งเตือนไปยังบอทพนักงานแล้ว'
+        );
+      }
+
+      function handleLineClaim() {
+        if (taskClaimed) return;
+        taskClaimed = true;
+        const btn = document.getElementById('btnLineClaim');
+        if (btn) btn.disabled = true;
+
+        replyCount++;
+        updateCounters();
+
+        if (claimMode === 'taken') {
+          appendLineHtml(
+            '<div class="flex-card">' +
+              '<div class="flex-head taken"><span>ปิดรับงานแล้ว</span><span style="font-size:0.72rem;">Reply ฟรี 0 โควต้า</span></div>' +
+              '<div class="flex-body"><strong>งานนี้มีผู้รับดำเนินการเรียบร้อยแล้ว</strong><br />ระบบไม่เปิดเผยชื่อผู้รับงาน คุณสามารถพิมพ์ "งานว่าง" เพื่อดูงานอื่นที่ยังเปิดรับได้ครับ</div>' +
+            '</div>'
+          );
+          return;
+        }
+
+        appendLineHtml(
+          '<div class="flex-card">' +
+            '<div class="flex-head claimed"><span>คุณได้รับงานนี้แล้ว</span><span style="font-size:0.72rem;">Reply ฟรี 0 โควต้า</span></div>' +
+            '<div class="flex-body"><strong>พับธนบัตรผีเสื้อ 50 ตัว (#P-0392)</strong><br />สถานะ: กำลังดำเนินการ · ทำเสร็จแล้วกดส่งตรวจด้านล่างหรือบนเว็บได้เลย</div>' +
+            '<div class="flex-actions">' +
+              '<button type="button" class="line-btn secondary" id="btnLineViewTut">เปิดดูวิธีทำ</button>' +
+              '<button type="button" class="line-btn primary" id="btnLineSubmit">ส่งตรวจงาน</button>' +
+            '</div>' +
+          '</div>'
+        );
+
+        addDiscordEmbed(
+          '#10B981',
+          'พนักงานกดรับงานแล้ว — น้าแนน',
+          'รับงาน <strong>พับธนบัตรผีเสื้อ 50 ตัว (#P-0392)</strong> ผ่าน LINE · เดดไลน์ 18 ธ.ค. 17:00 น.'
+        );
+
+        document.getElementById('btnLineViewTut').addEventListener('click', () => {
+          replyCount++;
+          updateCounters();
+          appendLineHtml(
+            '<div class="flex-card">' +
+              '<div class="flex-head info"><span>วิธีทำ: พับธนบัตรผีเสื้อ</span><span style="font-size:0.72rem;">Reply ฟรี</span></div>' +
+              '<div class="flex-body">ใช้ธนบัตร 1 ใบ/ตัว · ดูคลิปวิดีโอและขั้นตอนรูปภาพเต็มได้ในหน้าเมนู "งาน" บนเว็บแอปครับ</div>' +
+            '</div>'
+          );
+        });
+
+        document.getElementById('btnLineSubmit').addEventListener('click', function () {
+          if (taskSubmitted) return;
+          taskSubmitted = true;
+          this.disabled = true;
+          replyCount++;
+          updateCounters();
+          appendLineHtml(
+            '<div class="flex-card">' +
+              '<div class="flex-head review"><span>ส่งตรวจงานแล้ว — รอตรวจสอบ</span><span style="font-size:0.72rem;">Reply ฟรี 0 โควต้า</span></div>' +
+              '<div class="flex-body">บันทึกการส่งงาน <strong>พับธนบัตรผีเสื้อ 50 ตัว</strong> เรียบร้อยแล้ว กำลังรอหัวหน้างานตรวจสอบครับ</div>' +
+            '</div>'
+          );
+          addDiscordEmbed(
+            '#F59E0B',
+            'รอตรวจสอบงาน — น้าแนน ส่งงานแล้ว',
+            'งาน <strong>พับธนบัตรผีเสื้อ 50 ตัว (#P-0392)</strong> · สถานะเปลี่ยนเป็นรอตรวจสอบ (กดเปิดตรวจในหน้าเมนู "งาน")'
+          );
+        });
+      }
+
+      const qrReplies = {
+        'งานว่าง': {
+          headClass: 'open',
+          head: 'งานว่างที่เปิดรับตอนนี้ (2 งาน)',
+          body: '1. จัดช่อดอกไม้ติดธนบัตร 20 ดอก (#P-0392) · รอแจ้งค่าตอบแทน<br />2. พับพัดธนบัตร 30 ชิ้น (#P-0394) · ฿210'
+        },
+        'งานค้าง': {
+          headClass: 'info',
+          head: 'งานค้างของคุณ (2 งาน)',
+          body: '• พับธนบัตรผีเสื้อ 50 ตัว (#P-0392) — กำลังดำเนินการ<br />• พับกุหลาบธนบัตร 20 ดอก (#P-0391) — รอตรวจสอบ'
+        },
+        'งานแก้ไข': {
+          headClass: 'review',
+          head: 'งานที่ต้องแก้ไข (1 งาน)',
+          body: '<strong>พับพัดธนบัตร (#P-0389)</strong><br />หมายเหตุจากหัวหน้า: ปรับโบว์ตรงด้ามให้แน่นขึ้น 5 ชิ้น แล้วกดส่งตรวจใหม่'
+        },
+        'ยอดเงิน': {
+          headClass: 'claimed',
+          head: 'สรุปค่าตอบแทนเดือนธันวาคม (เฉพาะของคุณ)',
+          body: 'ตรวจผ่านรอโอน: <strong style="color: var(--emerald);">฿850</strong><br />โอนจ่ายสำเร็จแล้ว: <strong>฿1,200</strong>'
+        },
+        'วิธีทำ': {
+          headClass: 'info',
+          head: 'วิธีทำของงานที่กำลังทำอยู่',
+          body: '<strong>พับธนบัตรผีเสื้อ:</strong> ใช้แบงค์ 1 ใบ/ตัว · พับจีบกลางรัดลวดทอง (แตะเพื่อเปิดดูวิดีโอเต็มในเว็บ)'
+        }
+      };
+
+      document.querySelectorAll('.qr-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const text = btn.getAttribute('data-qr');
+          appendLineHtml('<div class="user-bubble">' + text + '</div>');
+          replyCount++;
+          updateCounters();
+          const r = qrReplies[text];
+          appendLineHtml(
+            '<div class="flex-card">' +
+              '<div class="flex-head ' + r.headClass + '"><span>' + r.head + '</span><span style="font-size:0.72rem;">Reply ฟรี 0 โควต้า</span></div>' +
+              '<div class="flex-body">' + r.body + '</div>' +
+            '</div>'
+          );
+        });
+      });
+
+      document.querySelectorAll('[data-claim-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-claim-mode]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          claimMode = btn.getAttribute('data-claim-mode');
+          initChatSimulator();
+        });
+      });
+
+      document.getElementById('btnResetChatSim').addEventListener('click', initChatSimulator);
+
+      document.getElementById('btnDiscordSummary').addEventListener('click', () => {
+        addDiscordEmbed(
+          '#5865F2',
+          'สรุปภาพรวมงานประจำวัน — Flower2U',
+          '• งานว่างยังไม่มีคนรับ: <strong>2 งาน</strong><br />' +
+          '• กำลังดำเนินการ: <strong>4 งาน</strong><br />' +
+          '• รอหัวหน้าตรวจสอบ: <strong>2 งาน</strong><br />' +
+          '• ถูกปฏิเสธต้องหาคนแทน: <strong>1 งาน</strong><br />' +
+          '• ตรวจผ่านรอจ่ายเงินรวม: <strong>฿2,450</strong>'
+        );
+      });
+
+      initChatSimulator();
+    })();
+  </script>
+</body>
+</html>

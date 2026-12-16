@@ -144,6 +144,7 @@ const GOOGLE_SCRIPT_URL = GOOGLE_DRIVE_UPLOAD_URL; // สำหรับฟั�
 import { 
   loadProjectsLocalFirst,
   loadProjectsScoped,
+  searchProjectsAcrossAllDates,
   saveProjectSync, 
   deleteProjectSync, 
   subscribeToRealtimeProjects,
@@ -2776,6 +2777,28 @@ const App = () => {
     return () => { cancelled = true; };
   }, [isLoggedIn, activeTab, plansFilter.dateMode, plansFilter.date, plansFilter.dateRange?.start, plansFilter.dateRange?.end, applyProjectsData]);
 
+  // 1b. ค้นหาโปรเจกต์ข้ามทุกเดือน/ทุกช่วงวันที่แบบ Debounced (300ms) เมื่อพิมพ์คำค้นหาในแท็บ Plans
+  useEffect(() => {
+    if (!isLoggedIn || activeTab !== 'Plans') return undefined;
+    const q = (plansFilter.search || '').trim();
+    if (!q) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const matches = await searchProjectsAcrossAllDates(q, { includeDetails: false });
+        if (!cancelled && Array.isArray(matches) && matches.length > 0) {
+          applyProjectsData(matches);
+        }
+      } catch {
+        // คงข้อมูลในเครื่องไว้หากค้นหาผ่านเครือข่ายไม่สำเร็จ
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isLoggedIn, activeTab, plansFilter.search, applyProjectsData]);
+
   // 2. แท็บการเงิน (Finance): ดึงเฉพาะข้อมูลของเดือน/วันที่หน้า Finance เลือก (ละเว้นตารางลูกตอนดูรายปี/ทั้งหมด)
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -2795,36 +2818,48 @@ const App = () => {
   }, [isLoggedIn, activeTab, financeFilter.dateMode, financeFilter.date, financeFilter.dateRange?.start, financeFilter.dateRange?.end, applyProjectsData]);
 
   // 3. แท็บวิเคราะห์ (Analytics): ยิง Server Pushdown RPC ล้วน 100% (ไม่ดึงโปรเจกต์ดิบลง IndexedDB)
+  // เมื่อพิมพ์คำค้นหา ให้ค้นหาข้ามทุกเดือนโดยไม่อ้างอิงช่วงวันที่ (debounce 300ms)
   useEffect(() => {
     if (!isLoggedIn) return;
     if (activeTab === 'Analytics') {
       let cancelled = false;
-      setIsAnalyticsLoading(true);
-      setServerAnalytics(null);
+      const trimmedAnalyticsSearch = (analyticsFilter.search || '').trim();
+      const hasAnalyticsSearch = trimmedAnalyticsSearch.length > 0;
 
-      fetchServerAnalytics({
-        mode: analyticsFilter.dateMode,
-        date: analyticsFilter.date,
-        range: { start: analyticsFilter.dateRange?.start, end: analyticsFilter.dateRange?.end },
-        category: analyticsFilter.category,
-        dealStatus: analyticsFilter.status,
-        transportStatus: analyticsFilter.transport,
-        search: analyticsFilter.search,
-      })
-        .then((res) => {
-          if (!cancelled && res) {
-            setServerAnalytics(res);
-          }
+      const runAnalyticsFetch = () => {
+        setIsAnalyticsLoading(true);
+        setServerAnalytics(null);
+
+        fetchServerAnalytics({
+          mode: hasAnalyticsSearch ? 'all' : analyticsFilter.dateMode,
+          date: hasAnalyticsSearch ? '' : analyticsFilter.date,
+          range: hasAnalyticsSearch
+            ? { start: '', end: '' }
+            : { start: analyticsFilter.dateRange?.start, end: analyticsFilter.dateRange?.end },
+          category: analyticsFilter.category,
+          dealStatus: analyticsFilter.status,
+          transportStatus: analyticsFilter.transport,
+          search: trimmedAnalyticsSearch,
         })
-        .catch((err) => {
-          console.warn('[Analytics] Server RPC failed:', err);
-        })
-        .finally(() => {
-          if (!cancelled) setIsAnalyticsLoading(false);
-        });
+          .then((res) => {
+            if (!cancelled && res) {
+              setServerAnalytics(res);
+            }
+          })
+          .catch((err) => {
+            console.warn('[Analytics] Server RPC failed:', err);
+          })
+          .finally(() => {
+            if (!cancelled) setIsAnalyticsLoading(false);
+          });
+      };
+
+      const timer = hasAnalyticsSearch ? setTimeout(runAnalyticsFetch, 300) : null;
+      if (!hasAnalyticsSearch) runAnalyticsFetch();
 
       return () => {
         cancelled = true;
+        if (timer) clearTimeout(timer);
       };
     }
   }, [
@@ -3750,23 +3785,40 @@ const App = () => {
     }
   };
 
-  const handleRemoveReferenceImage = (imgKey) => {
-    removedRefIdsRef.current.add(imgKey);
-    const target = uploadedImagesRef.current.find((img) => {
-      const id = typeof img === 'object' ? img.id : img;
-      const url = typeof img === 'object' ? img.url : img;
-      return id === imgKey || url === imgKey;
-    });
+  const handleRemoveReferenceImage = (imgKey, imgIndex = -1) => {
+    if (imgKey !== undefined && imgKey !== null) {
+      removedRefIdsRef.current.add(imgKey);
+    }
+    const currentList = Array.isArray(uploadedImagesRef.current) ? uploadedImagesRef.current : [];
+    const target =
+      currentList.find((img) => typeof img === 'object' && img?.id && img.id === imgKey) ||
+      (typeof imgIndex === 'number' && imgIndex >= 0 && imgIndex < currentList.length
+        ? currentList[imgIndex]
+        : null) ||
+      currentList.find((img) => {
+        const id = typeof img === 'object' ? img?.id : img;
+        const url = typeof img === 'object' ? img?.url : img;
+        return id === imgKey || url === imgKey;
+      });
+    if (typeof target === 'object' && target?.id) {
+      removedRefIdsRef.current.add(target.id);
+    }
     const pendingFileId = typeof target === 'object' ? target?.fileId : null;
     if (pendingFileId && pendingPreUploadedFileIdsRef.current.has(pendingFileId)) {
       pendingPreUploadedFileIdsRef.current.delete(pendingFileId);
       deleteDriveFileSilently(pendingFileId);
     }
-    setUploadedImages(prev => prev.filter(img => {
-      const id = typeof img === 'object' ? img.id : img;
-      const url = typeof img === 'object' ? img.url : img;
-      return id !== imgKey && url !== imgKey;
-    }));
+    setUploadedImages((prev) => {
+      const next = prev.filter((img, i) => {
+        if (typeof img === 'object' && img?.id && img.id === imgKey) return false;
+        if (typeof imgIndex === 'number' && imgIndex >= 0) return i !== imgIndex;
+        const id = typeof img === 'object' ? img?.id : img;
+        const url = typeof img === 'object' ? img?.url : img;
+        return id !== imgKey && url !== imgKey;
+      });
+      uploadedImagesRef.current = next;
+      return next;
+    });
   };
 
   const handleImageUpload = (filesOrFile) => {
@@ -3921,28 +3973,35 @@ const App = () => {
     }
   };
 
-  const handleRemoveSlip = (slipKey) => {
-    setUploadedSlips(prev => prev.filter(s => {
-      const id = typeof s === 'object' ? s.id : s;
-      const url = typeof s === 'object' ? s.url : s;
-      return id !== slipKey && url !== slipKey;
-    }));
+  const handleRemoveSlip = (slipKey, slipIndex = -1) => {
+    setUploadedSlips((prev) =>
+      prev.filter((s, i) => {
+        if (typeof s === 'object' && s?.id && s.id === slipKey) return false;
+        if (typeof slipIndex === 'number' && slipIndex >= 0) return i !== slipIndex;
+        const id = typeof s === 'object' ? s?.id : s;
+        const url = typeof s === 'object' ? s?.url : s;
+        return id !== slipKey && url !== slipKey;
+      })
+    );
   };
 
   // Pure filtering and sorting function that can run against any tab filter state
   const filterAndSortActivities = (activities, filter, { dateField = 'delivery' } = {}) => {
     if (!Array.isArray(activities)) return [];
     let items = activities.filter(item => {
-      const searchLower = (filter.search || '').toLowerCase();
-      const matchesSearch = !searchLower ||
+      const searchLower = (filter.search || '').trim().toLowerCase();
+      const hasSearchQuery = searchLower.length > 0;
+      const matchesSearch = !hasSearchQuery ||
         (item.name || '').toLowerCase().includes(searchLower) ||
         (item.id || '').toLowerCase().includes(searchLower) ||
         (item.artist || '').toLowerCase().includes(searchLower) ||
         (item.customer || '').toLowerCase().includes(searchLower) ||
+        (item.recipient || '').toLowerCase().includes(searchLower) ||
+        (item.location || '').toLowerCase().includes(searchLower) ||
         (item.note && item.note.toLowerCase().includes(searchLower));
 
       let matchesDate = true;
-      if (filter.dateMode !== 'all') {
+      if (!hasSearchQuery && filter.dateMode !== 'all') {
         const candidates = dateField === 'payment'
           ? [
               item.paymentDate,
@@ -4344,11 +4403,14 @@ const App = () => {
         : '';
     }
 
-    const dailyWageInAnalytics = sumDailyWagesInRange(
-      helperPayrollBundle.ledgerEntries,
-      analyticsStartStr,
-      analyticsEndStr
-    );
+    const hasAnalyticsSearch = Boolean(analyticsFilter.search?.trim());
+    const dailyWageInAnalytics = hasAnalyticsSearch
+      ? 0
+      : sumDailyWagesInRange(
+          helperPayrollBundle.ledgerEntries,
+          analyticsStartStr,
+          analyticsEndStr
+        );
 
     const currentRevenue = Number(totals.revenue ?? totals.total_revenue ?? 0);
     const currentSupport = Number(totals.support ?? totals.total_customer_support ?? 0);
@@ -4517,6 +4579,7 @@ const App = () => {
     analyticsFilter.date,
     analyticsFilter.dateRange?.start,
     analyticsFilter.dateRange?.end,
+    analyticsFilter.search,
   ]);
 
   // Sync scroll on mobile window scroll
@@ -6213,6 +6276,11 @@ const App = () => {
             className="bg-slate-50 border-slate-200/80 hover:border-slate-300 text-slate-700"
           />
         </div>
+        {(curSearch || '').trim() && curDateMode !== 'all' && (
+          <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-indigo-600">
+            <span>กำลังค้นหาข้ามทุกเดือนจากข้อความที่พิมพ์ (ไม่จำกัดช่วงวันที่)</span>
+          </div>
+        )}
       </HeaderFilterPortal>
     );
   };
@@ -8492,11 +8560,12 @@ const App = () => {
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                   {uploadedImages.map((img, idx) => {
                                     const imgSrc = typeof img === 'object' ? (img.localPreview || img.url) : img;
-                                    const imgKey = typeof img === 'object' ? (img.id || idx) : idx;
+                                    const imgKey = typeof img === 'object' ? (img.id || img.url || idx) : img;
+                                    const imgReactKey = typeof img === 'object' && img?.id ? img.id : `${imgSrc || 'img'}_${idx}`;
                                     const isImgUploading = typeof img === 'object' && Boolean(img.isUploading);
                                     return (
                                       <div
-                                        key={imgKey}
+                                        key={imgReactKey}
                                         className="relative group rounded-xl overflow-hidden border border-slate-200/90 bg-slate-100 aspect-[3/4] cursor-pointer shadow-2xs hover:shadow-md transition-all duration-200"
                                         onClick={() => setPreviewImage({
                                           images: uploadedImages,
@@ -8533,7 +8602,7 @@ const App = () => {
                                             type="button"
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              handleRemoveReferenceImage(imgKey);
+                                              handleRemoveReferenceImage(imgKey, idx);
                                             }}
                                             className="absolute top-1.5 right-1.5 p-1.5 bg-white/95 backdrop-blur-sm text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all shadow-sm z-10 cursor-pointer"
                                             title="ลบรูปภาพ"
@@ -8679,10 +8748,11 @@ const App = () => {
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                   {uploadedSlips.map((slip, idx) => {
                                     const slipSrc = typeof slip === 'object' ? slip.url : slip;
-                                    const slipKey = typeof slip === 'object' ? (slip.id || idx) : idx;
+                                    const slipKey = typeof slip === 'object' ? (slip.id || slip.url || idx) : slip;
+                                    const slipReactKey = typeof slip === 'object' && slip?.id ? slip.id : `${slipSrc || 'slip'}_${idx}`;
                                     return (
                                       <div
-                                        key={slipKey}
+                                        key={slipReactKey}
                                         className="relative group rounded-xl overflow-hidden border border-slate-200/90 bg-slate-100 aspect-[3/4] cursor-pointer shadow-2xs hover:shadow-md transition-all duration-200"
                                         onClick={() => setPreviewImage({
                                           images: uploadedSlips,
@@ -8713,7 +8783,7 @@ const App = () => {
                                             type="button"
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              handleRemoveSlip(slipKey);
+                                              handleRemoveSlip(slipKey, idx);
                                             }}
                                             className="absolute top-1.5 right-1.5 p-1.5 bg-white/95 backdrop-blur-sm text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all shadow-sm z-10 cursor-pointer"
                                             title="ลบสลิป"

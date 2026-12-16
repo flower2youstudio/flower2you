@@ -925,6 +925,7 @@ export default function ProjectChecklistModal({
   const [scanFeedback, setScanFeedback] = useState(null); // { type, message, count }
   const [scanSessionCount, setScanSessionCount] = useState(0);
   const [isCancelEditConfirmOpen, setIsCancelEditConfirmOpen] = useState(false);
+  const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
 
   // Bottom Undo Snackbar stack for Swipe-to-Delete in Edit Mode
   const [undoStack, setUndoStack] = useState([]);
@@ -989,7 +990,10 @@ export default function ProjectChecklistModal({
 
   // Hydrate modal whenever opened or documentId changes
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      setPendingDeleteItem(null);
+      return undefined;
+    }
 
     let cancelled = false;
     setActiveDocId(documentId || null);
@@ -1006,6 +1010,7 @@ export default function ProjectChecklistModal({
     setIsScannerOpen(false);
     setScanFeedback(null);
     setScanSessionCount(0);
+    setPendingDeleteItem(null);
     clearUndoStack();
 
     if (!documentId) {
@@ -1229,6 +1234,7 @@ export default function ProjectChecklistModal({
       !isScannerOpen &&
       !viewerState &&
       !isCancelEditConfirmOpen &&
+      !pendingDeleteItem &&
       !isProjectMenuOpen
   });
 
@@ -1344,6 +1350,7 @@ export default function ProjectChecklistModal({
 
   const revertToViewMode = () => {
     setIsCancelEditConfirmOpen(false);
+    setPendingDeleteItem(null);
     setDraftTitle(docData?.title || '');
     setDocNumber(docData?.doc_number || '');
     setDraftProjectId(docData?.project_id || null);
@@ -1833,6 +1840,22 @@ export default function ProjectChecklistModal({
         return { ...it, ...patch, ...(nextMeta ? { metadata: nextMeta } : {}) };
       })
     );
+  };
+
+  // Open confirmation dialog before removing an item (and its children if parent) in Edit Mode
+  const requestRemoveDraftItem = (itemId) => {
+    const current = draftItemsRef.current;
+    const target = current.find((it) => it.id === itemId);
+    if (!target) return;
+
+    const childCount = current.filter((it) => it.parent_id === itemId).length;
+    const denom = Number(target.denomination ?? target.metadata?.denomination ?? 0);
+    const name =
+      isBanknoteItem(target) && !target.parent_id && denom > 0
+        ? `ธนบัตร ${denom.toLocaleString('th-TH')} บาท`
+        : String(target.description || '').trim() || 'รายการนี้';
+
+    setPendingDeleteItem({ id: itemId, name, childCount });
   };
 
   // Delete item (and its children if parent) in Edit Mode with Undo support
@@ -2768,7 +2791,7 @@ export default function ProjectChecklistModal({
                       <SwipeToDeleteRow
                         key={item.id}
                         enabled={isEditing}
-                        onDelete={() => handleRemoveDraftItem(item.id)}
+                        onDelete={() => requestRemoveDraftItem(item.id)}
                         roundedClass="rounded-2xl"
                       >
                       <div
@@ -3099,7 +3122,7 @@ export default function ProjectChecklistModal({
                                   <SwipeToDeleteRow
                                     key={sub.id}
                                     enabled={isEditing}
-                                    onDelete={() => handleRemoveDraftItem(sub.id)}
+                                    onDelete={() => requestRemoveDraftItem(sub.id)}
                                     roundedClass="rounded-xl"
                                   >
                                   <div
@@ -3604,7 +3627,7 @@ export default function ProjectChecklistModal({
                       <SwipeToDeleteRow
                         key={tp.id}
                         enabled={isEditing}
-                        onDelete={() => handleRemoveDraftItem(tp.id)}
+                        onDelete={() => requestRemoveDraftItem(tp.id)}
                         roundedClass="rounded-2xl"
                       >
                       <div
@@ -3989,6 +4012,27 @@ export default function ProjectChecklistModal({
         type="warning"
         onConfirm={revertToViewMode}
         onCancel={() => setIsCancelEditConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteItem)}
+        title="ยืนยันการลบรายการ?"
+        message={
+          pendingDeleteItem
+            ? pendingDeleteItem.childCount > 0
+              ? `ต้องการลบ "${pendingDeleteItem.name}" พร้อมรายการย่อยอีก ${pendingDeleteItem.childCount} รายการใช่หรือไม่?`
+              : `ต้องการลบ "${pendingDeleteItem.name}" ออกจากเช็กลิสต์ใช่หรือไม่?`
+            : ''
+        }
+        confirmText="ลบรายการ"
+        cancelText="ยกเลิก"
+        type="danger"
+        onConfirm={() => {
+          const id = pendingDeleteItem?.id;
+          setPendingDeleteItem(null);
+          if (id) handleRemoveDraftItem(id);
+        }}
+        onCancel={() => setPendingDeleteItem(null)}
       />
 
       {closeConfirmDialog}
