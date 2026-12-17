@@ -8,7 +8,7 @@ export const QUICK_REPLY_ITEMS = [
   { type: 'action', action: { type: 'message', label: 'วิธีทำ', text: 'วิธีทำ' } },
 ];
 
-export function attachQuickReply(messageObj) {
+export function attachQuickReply(messageObj: Record<string, any>) {
   return {
     ...messageObj,
     quickReply: {
@@ -17,31 +17,31 @@ export function attachQuickReply(messageObj) {
   };
 }
 
-export function buildQuickReplyMenu(text) {
+export function buildQuickReplyMenu(text?: string) {
   return attachQuickReply({
     type: 'text',
     text: nonEmptyText(text, 'เลือกเมนูที่ต้องการจากด้านล่างได้เลยค่ะ'),
   });
 }
 
-function normalizeBaseUrl(appUrl) {
+function normalizeBaseUrl(appUrl?: string): string {
   const raw = String(appUrl || DEFAULT_APP_URL).trim();
   const base = raw || DEFAULT_APP_URL;
   return base.replace(/\/+$/, '');
 }
 
-function nonEmptyText(value, fallback = '-') {
+function nonEmptyText(value: unknown, fallback = '-'): string {
   const str = value == null ? '' : String(value).trim();
   return str || fallback;
 }
 
-function truncateText(value, maxLen) {
+function truncateText(value: unknown, maxLen: number): string {
   const str = nonEmptyText(value, '-');
   if (str.length <= maxLen) return str;
   return `${str.slice(0, Math.max(1, maxLen - 1))}…`;
 }
 
-function formatNumber(value) {
+function formatNumber(value: unknown): string {
   const num = Number(value);
   if (!Number.isFinite(num)) return '0';
   const hasFraction = Math.abs(num % 1) > 1e-9;
@@ -51,7 +51,7 @@ function formatNumber(value) {
   });
 }
 
-function formatWage(task, { allowZero = false } = {}) {
+function formatWage(task: any, { allowZero = false }: { allowZero?: boolean } = {}): string {
   const raw = task?.total_amount ?? task?.effective_amount ?? task?.amount ?? 0;
   const amount = Number(raw);
   if (!Number.isFinite(amount) || (!allowZero && amount <= 0)) {
@@ -60,22 +60,22 @@ function formatWage(task, { allowZero = false } = {}) {
   return `฿${formatNumber(amount)}`;
 }
 
-function formatBaht(amount) {
+function formatBaht(amount: unknown): string {
   const num = Number(amount);
   if (!Number.isFinite(num)) return '฿0';
   return `฿${formatNumber(num)}`;
 }
 
-function formatQuantity(task) {
+function formatQuantity(task: any): string {
   const qty = Number(task?.quantity);
   const qtyText = Number.isFinite(qty) && qty > 0 ? formatNumber(qty) : '1';
   const unit = nonEmptyText(task?.unit_label, 'ชิ้น');
   return `${qtyText} ${unit}`;
 }
 
-function formatDeadline(deadlineAt) {
+function formatDeadline(deadlineAt: unknown): string {
   if (!deadlineAt) return 'ไม่ระบุกำหนดส่ง';
-  const date = new Date(deadlineAt);
+  const date = new Date(String(deadlineAt));
   if (Number.isNaN(date.getTime())) {
     return nonEmptyText(deadlineAt, 'ไม่ระบุกำหนดส่ง');
   }
@@ -95,7 +95,7 @@ function formatDeadline(deadlineAt) {
   }
 }
 
-function getProjectLabel(task) {
+function getProjectLabel(task: any): string {
   const proj = task?.projects || task?.project || null;
   const code = nonEmptyText(
     task?.project_code ?? proj?.project_code ?? proj?.code ?? '',
@@ -115,7 +115,7 @@ function getProjectLabel(task) {
   return 'ไม่ระบุโปรเจกต์';
 }
 
-function getVoucherNumber(task) {
+function getVoucherNumber(task: any): string {
   const raw =
     task?.voucher_number ??
     task?.voucher_no ??
@@ -126,7 +126,7 @@ function getVoucherNumber(task) {
   return String(raw || '').trim();
 }
 
-function createHeader(bgColor, badgeText, titleText) {
+function createHeader(bgColor: string, badgeText: string, titleText: string) {
   return {
     type: 'box',
     layout: 'vertical',
@@ -153,7 +153,7 @@ function createHeader(bgColor, badgeText, titleText) {
   };
 }
 
-function createInfoRow(label, value, valueColor = '#0F172A', bold = false) {
+function createInfoRow(label: string, value: unknown, valueColor = '#0F172A', bold = false) {
   return {
     type: 'box',
     layout: 'baseline',
@@ -179,7 +179,7 @@ function createInfoRow(label, value, valueColor = '#0F172A', bold = false) {
   };
 }
 
-function createTaskDetailRows(task) {
+function createTaskDetailRows(task: any) {
   return [
     createInfoRow('โปรเจกต์', getProjectLabel(task)),
     createInfoRow('จำนวน', formatQuantity(task)),
@@ -188,7 +188,7 @@ function createTaskDetailRows(task) {
   ];
 }
 
-function buildOpenTaskBubble(task) {
+function buildOpenTaskBubble(task: any, _appUrl?: string) {
   const title = nonEmptyText(task?.title, 'งานว่างใหม่');
   const taskId = nonEmptyText(task?.id, '');
 
@@ -225,7 +225,7 @@ function buildOpenTaskBubble(task) {
   };
 }
 
-function buildAssignedTaskBubble(task) {
+function buildAssignedTaskBubble(task: any, _appUrl?: string) {
   const title = nonEmptyText(task?.title, 'งานที่ได้รับมอบหมาย');
   const taskId = nonEmptyText(task?.id, '');
 
@@ -273,7 +273,7 @@ function buildAssignedTaskBubble(task) {
   };
 }
 
-function buildActiveTaskBubble(task, appUrl) {
+function buildActiveTaskBubble(task: any, appUrl?: string) {
   if (task?.status === 'assigned') {
     return buildAssignedTaskBubble(task);
   }
@@ -284,7 +284,7 @@ function buildActiveTaskBubble(task, appUrl) {
   const taskUrl = `${baseUrl}/tasks?taskId=${encodeURIComponent(taskId)}`;
   const isPendingReview = task?.status === 'pending_review';
 
-  const footerButtons = [
+  const footerButtons: any[] = [
     {
       type: 'button',
       style: 'link',
@@ -336,7 +336,7 @@ function buildActiveTaskBubble(task, appUrl) {
   };
 }
 
-function buildRevisionBubble(task, appUrl) {
+function buildRevisionBubble(task: any, appUrl?: string) {
   const baseUrl = normalizeBaseUrl(appUrl);
   const title = nonEmptyText(task?.title, 'งานที่ต้องแก้ไข');
   const taskId = nonEmptyText(task?.id, '');
@@ -411,7 +411,7 @@ function buildRevisionBubble(task, appUrl) {
   };
 }
 
-function buildTutorialBubble(tutorial, appUrl) {
+function buildTutorialBubble(tutorial: any, appUrl?: string) {
   const baseUrl = normalizeBaseUrl(appUrl);
   const title = nonEmptyText(tutorial?.title, 'คู่มือวิธีทำ');
   const category = nonEmptyText(tutorial?.category, 'ทั่วไป');
@@ -426,7 +426,7 @@ function buildTutorialBubble(tutorial, appUrl) {
     ? `฿${formatNumber(rate)} / ${unit}`
     : 'ตามที่มอบหมาย';
 
-  const bodyContents = [
+  const bodyContents: any[] = [
     createInfoRow('หมวดหมู่', category),
     createInfoRow('ค่าแรงอ้างอิง', rateText, '#0F766E', true),
   ];
@@ -473,7 +473,7 @@ function buildTutorialBubble(tutorial, appUrl) {
   };
 }
 
-export function buildOpenTaskFlex(task, appUrl) {
+export function buildOpenTaskFlex(task: any, appUrl?: string) {
   const title = nonEmptyText(task?.title, 'งานว่างใหม่');
   return {
     type: 'flex',
@@ -482,7 +482,7 @@ export function buildOpenTaskFlex(task, appUrl) {
   };
 }
 
-export function buildAssignedTaskFlex(task, appUrl) {
+export function buildAssignedTaskFlex(task: any, appUrl?: string) {
   const title = nonEmptyText(task?.title, 'งานที่ได้รับมอบหมาย');
   return {
     type: 'flex',
@@ -491,7 +491,7 @@ export function buildAssignedTaskFlex(task, appUrl) {
   };
 }
 
-export function buildClaimSuccessFlex(task, appUrl) {
+export function buildClaimSuccessFlex(task: any, appUrl?: string) {
   const baseUrl = normalizeBaseUrl(appUrl);
   const title = nonEmptyText(task?.title, 'งานของคุณ');
   const taskId = nonEmptyText(task?.id, '');
@@ -570,7 +570,7 @@ export function buildAlreadyClaimedFlex() {
   };
 }
 
-export function buildSubmittedReviewFlex(task) {
+export function buildSubmittedReviewFlex(task: any) {
   const title = nonEmptyText(task?.title, 'งานที่ส่งตรวจ');
   const statusHeadline = 'ส่งตรวจงานแล้ว — สถานะ: รอตรวจสอบ';
 
@@ -595,7 +595,7 @@ export function buildSubmittedReviewFlex(task) {
   };
 }
 
-export function buildRevisionFlex(task, appUrl) {
+export function buildRevisionFlex(task: any, appUrl?: string) {
   const title = nonEmptyText(task?.title, 'งานที่ต้องแก้ไข');
   return {
     type: 'flex',
@@ -604,12 +604,12 @@ export function buildRevisionFlex(task, appUrl) {
   };
 }
 
-export function buildPaidFlex(task) {
+export function buildPaidFlex(task: any) {
   const title = nonEmptyText(task?.title, 'งานที่ได้รับค่าตอบแทน');
   const amountText = formatWage(task, { allowZero: true });
   const voucherNumber = getVoucherNumber(task);
 
-  const bodyContents = [
+  const bodyContents: any[] = [
     createInfoRow('ชื่องาน', title, '#0F172A', true),
     createInfoRow('โปรเจกต์', getProjectLabel(task)),
     createInfoRow('ยอดโอน', amountText, '#0D9488', true),
@@ -636,8 +636,8 @@ export function buildPaidFlex(task) {
   };
 }
 
-export function buildTaskCarousel(tasks, mode, appUrl) {
-  const emptyMessages = {
+export function buildTaskCarousel(tasks: any[], mode?: string, appUrl?: string) {
+  const emptyMessages: Record<string, string> = {
     open: 'ขณะนี้ยังไม่มีงานว่างในระบบค่ะ',
     active: 'ขณะนี้คุณยังไม่มีงานค้างที่ต้องทำค่ะ',
     revision: 'ไม่มีงานที่ต้องแก้ไขในขณะนี้ค่ะ',
@@ -645,7 +645,7 @@ export function buildTaskCarousel(tasks, mode, appUrl) {
   };
 
   if (!Array.isArray(tasks) || tasks.length === 0) {
-    return buildQuickReplyMenu(emptyMessages[mode] || 'ไม่พบรายการในขณะนี้ค่ะ');
+    return buildQuickReplyMenu(emptyMessages[String(mode || '')] || 'ไม่พบรายการในขณะนี้ค่ะ');
   }
 
   const sliced = tasks.slice(0, 12);
@@ -663,7 +663,7 @@ export function buildTaskCarousel(tasks, mode, appUrl) {
     }
   });
 
-  const altLabels = {
+  const altLabels: Record<string, string> = {
     open: `รายการงานว่าง (${bubbles.length} งาน)`,
     active: `รายการงานค้างของคุณ (${bubbles.length} งาน)`,
     revision: `รายการงานที่ต้องแก้ไข (${bubbles.length} งาน)`,
@@ -672,7 +672,7 @@ export function buildTaskCarousel(tasks, mode, appUrl) {
 
   return {
     type: 'flex',
-    altText: altLabels[mode] || `รายการงาน (${bubbles.length} รายการ)`,
+    altText: altLabels[String(mode || '')] || `รายการงาน (${bubbles.length} รายการ)`,
     contents: {
       type: 'carousel',
       contents: bubbles,
@@ -687,6 +687,13 @@ export function buildWalletSummaryFlex({
   paidTotal = 0,
   waitingCount = 0,
   paidCount = 0,
+}: {
+  staffName?: string;
+  yearMonth?: string;
+  waitingTotal?: number;
+  paidTotal?: number;
+  waitingCount?: number;
+  paidCount?: number;
 } = {}) {
   const safeWaiting = Number(waitingTotal) || 0;
   const safePaid = Number(paidTotal) || 0;

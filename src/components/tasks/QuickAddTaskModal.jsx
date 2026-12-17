@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FolderKanban,
   ExternalLink,
@@ -8,14 +8,21 @@ import {
   Sparkles,
   Loader2,
   Plus,
-  CheckCircle2
+  CheckCircle2,
+  Clock
 } from 'lucide-react';
 import ModalShell from '../common/ModalShell';
 import DbCombobox from '../common/DbCombobox';
 import ModernDateTimePicker from '../common/ModernDateTimePicker';
+import StatusDropdown from '../common/StatusDropdown';
 import { useModalCloseGuard } from '../../hooks/useModalCloseGuard';
 import { createWorkAssignment } from '../../services/workAssignmentService';
-import { resolveCurrentStaffId } from '../../utils/workHubMath';
+import { loadAttendanceLocalFirst } from '../../services/attendanceService';
+import {
+  resolveCurrentStaffId,
+  isActiveAttendanceForDailyWage,
+  formatAttendanceMatchLabel
+} from '../../utils/workHubMath';
 import { getNowDateString } from '../../utils/formatters';
 import { sanitizeUserError } from '../../utils/sanitizeUserError';
 
@@ -50,6 +57,7 @@ function QuickAddTaskModalBody({
   activities = [],
   staffList = [],
   tutorials = [],
+  attendanceRecords = [],
   userProfile = null,
   onCreated = null,
   onOpenProject = null,
@@ -98,14 +106,84 @@ function QuickAddTaskModalBody({
 
   const [assigneeStaffId, setAssigneeStaffId] = useState('');
   const [assigneeSearchText, setAssigneeSearchText] = useState('');
+  const [holdForAssign, setHoldForAssign] = useState(false);
 
   const [assignedDate, setAssignedDate] = useState(() => getNowDateString());
   const [deadlineAt, setDeadlineAt] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [unitLabel, setUnitLabel] = useState('ชิ้น');
   const [unitRate, setUnitRate] = useState('0');
+  const [compensationType, setCompensationType] = useState('piece_rate');
+  const [attendanceId, setAttendanceId] = useState('');
+  const [attendanceDate, setAttendanceDate] = useState('');
+  const [localAttendance, setLocalAttendance] = useState([]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const hasPropAttendance = Array.isArray(attendanceRecords) && attendanceRecords.length > 0;
+
+  useEffect(() => {
+    if (!isOpen || hasPropAttendance) return undefined;
+    let cancelled = false;
+    loadAttendanceLocalFirst(
+      (rows) => {
+        if (!cancelled && Array.isArray(rows)) {
+          setLocalAttendance(rows);
+        }
+      },
+      { yearMonth: String(assignedDate || '').slice(0, 7) }
+    ).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, hasPropAttendance, assignedDate]);
+
+  const effectiveAttendance = useMemo(
+    () => (hasPropAttendance ? attendanceRecords : localAttendance),
+    [hasPropAttendance, attendanceRecords, localAttendance]
+  );
+
+  const staffAttendanceRows = useMemo(() => {
+    const cleanStaffId = String(assigneeStaffId || '').trim();
+    if (!cleanStaffId) return [];
+    return effectiveAttendance
+      .filter(
+        (r) =>
+          r &&
+          String(r.staff_id || '').trim() === cleanStaffId &&
+          isActiveAttendanceForDailyWage(r)
+      )
+      .sort((a, b) => String(b?.work_date || '').localeCompare(String(a?.work_date || '')));
+  }, [effectiveAttendance, assigneeStaffId]);
+
+  const staffAttendanceOptions = useMemo(() => {
+    const base = [
+      {
+        value: '',
+        label: 'ไม่ระบุวันเข้างาน (เหมารายวันทั่วไป)',
+        color: 'bg-slate-100 text-slate-700 border-slate-200',
+        dotColor: 'bg-slate-400',
+        workDate: ''
+      }
+    ];
+    return base.concat(
+      staffAttendanceRows.map((r) => ({
+        value: String(r.id),
+        label: formatAttendanceMatchLabel(r),
+        color: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        dotColor: r.status === 'pending' ? 'bg-amber-500' : 'bg-emerald-500',
+        workDate: String(r.work_date || '').slice(0, 10)
+      }))
+    );
+  }, [staffAttendanceRows]);
+
+  const sameDayAttendance = useMemo(() => {
+    const cleanDate = String(assignedDate || '').slice(0, 10);
+    if (!cleanDate || staffAttendanceRows.length === 0) return null;
+    return (
+      staffAttendanceRows.find((r) => String(r.work_date || '').slice(0, 10) === cleanDate) || null
+    );
+  }, [staffAttendanceRows, assignedDate]);
 
   const tutorialOptions = useMemo(() => {
     return (Array.isArray(tutorials) ? tutorials : [])
@@ -149,11 +227,15 @@ function QuickAddTaskModalBody({
       title,
       description,
       assigneeStaffId,
+      holdForAssign,
       assignedDate,
       deadlineAt,
       quantity,
       unitLabel,
-      unitRate
+      unitRate,
+      compensationType,
+      attendanceId,
+      attendanceDate
     }),
     [
       selectedProjectId,
@@ -161,11 +243,15 @@ function QuickAddTaskModalBody({
       title,
       description,
       assigneeStaffId,
+      holdForAssign,
       assignedDate,
       deadlineAt,
       quantity,
       unitLabel,
-      unitRate
+      unitRate,
+      compensationType,
+      attendanceId,
+      attendanceDate
     ]
   );
 
@@ -216,7 +302,9 @@ function QuickAddTaskModalBody({
     setTutorialSearchText(t.title || opt.label || '');
     setTitle(t.title || opt.label || '');
     setUnitLabel(t.unit_label || 'ชิ้น');
-    setUnitRate(String(t.default_unit_rate ?? 0));
+    if (compensationType !== 'daily_wage') {
+      setUnitRate(String(t.default_unit_rate ?? 0));
+    }
     setDescription(t.description || '');
     setStepsSnapshot(Array.isArray(t.steps) ? t.steps : []);
     setMediaSnapshot(Array.isArray(t.media_items) ? t.media_items : []);
@@ -240,10 +328,12 @@ function QuickAddTaskModalBody({
       onToast?.('จำนวนชิ้นงานต้องมากกว่า 0', 'warning');
       return;
     }
-    if (!Number.isFinite(rateNum) || rateNum < 0) {
+    if (compensationType !== 'daily_wage' && (!Number.isFinite(rateNum) || rateNum < 0)) {
       onToast?.('ค่าตอบแทนต่อหน่วยต้องไม่ติดลบ', 'warning');
       return;
     }
+
+    const isHold = Boolean(holdForAssign && !assigneeStaffId);
 
     setIsSubmitting(true);
     try {
@@ -254,12 +344,17 @@ function QuickAddTaskModalBody({
         description: description.trim(),
         steps_snapshot: stepsSnapshot,
         media_snapshot: mediaSnapshot,
-        assignee_staff_id: assigneeStaffId || null,
+        assignee_staff_id: isHold ? null : assigneeStaffId || null,
+        hold_for_assign: isHold,
         assigned_date: assignedDate.slice(0, 10),
         deadline_at: toIsoOrNull(deadlineAt),
         quantity: qtyNum,
         unit_label: unitLabel.trim() || 'ชิ้น',
-        unit_rate: rateNum,
+        unit_rate: compensationType === 'daily_wage' ? 0 : rateNum,
+        compensation_type: compensationType,
+        attendance_id: compensationType === 'daily_wage' && !isHold ? attendanceId || null : null,
+        attendance_date:
+          compensationType === 'daily_wage' && !isHold ? attendanceDate || null : null,
         created_by: resolveCurrentStaffId(userProfile, staffList) || undefined
       });
       onToast?.('สร้างใบมอบหมายงานเรียบร้อยแล้ว', 'success');
@@ -290,8 +385,12 @@ function QuickAddTaskModalBody({
               {selectedProjectId ? (
                 <span>
                   ยอดค่าตอบแทน:{' '}
-                  <strong className="text-slate-900">
-                    {safeRate === 0 ? 'รอแจ้งค่าตอบแทน' : formatMoneyTHB(liveTotal)}
+                  <strong className={compensationType === 'daily_wage' ? 'text-indigo-700' : 'text-slate-900'}>
+                    {compensationType === 'daily_wage'
+                      ? 'ค่าตอบแทนรายวัน'
+                      : safeRate === 0
+                        ? 'รอแจ้งค่าตอบแทน'
+                        : formatMoneyTHB(liveTotal)}
                   </strong>
                 </span>
               ) : (
@@ -471,12 +570,18 @@ function QuickAddTaskModalBody({
                   <label className="block text-xs font-bold text-slate-700">
                     พนักงานที่รับผิดชอบ
                   </label>
-                  {!assigneeStaffId && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
-                      <Sparkles className="w-3 h-3" aria-hidden="true" />
-                      <span>งานว่าง (เปิดรับทุกคน)</span>
-                    </span>
-                  )}
+                  {!assigneeStaffId &&
+                    (holdForAssign ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
+                        <Clock className="w-3 h-3" aria-hidden="true" />
+                        <span>รอจ่ายงาน (ซ่อนจากพนักงาน)</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                        <Sparkles className="w-3 h-3" aria-hidden="true" />
+                        <span>งานว่าง (เปิดรับทุกคน)</span>
+                      </span>
+                    ))}
                 </div>
                 <DbCombobox
                   value={assigneeSearchText}
@@ -487,13 +592,77 @@ function QuickAddTaskModalBody({
                   emptyText="ไม่พบรายชื่อพนักงาน"
                   onChange={(val) => {
                     setAssigneeSearchText(val);
-                    if (!val) setAssigneeStaffId('');
+                    if (!val) {
+                      setAssigneeStaffId('');
+                      setAttendanceId('');
+                      setAttendanceDate('');
+                    }
                   }}
                   onSelectOption={(opt) => {
-                    setAssigneeStaffId(opt?.value || '');
+                    const nextId = opt?.value || '';
+                    setAssigneeStaffId(nextId);
                     setAssigneeSearchText(opt?.label || '');
+                    if (nextId) {
+                      setHoldForAssign(false);
+                    }
+                    if (nextId !== assigneeStaffId) {
+                      if (compensationType === 'daily_wage' && nextId) {
+                        const cleanDate = String(assignedDate || '').slice(0, 10);
+                        const todayDate = getNowDateString();
+                        const staffRows = effectiveAttendance
+                          .filter(
+                            (r) =>
+                              r &&
+                              String(r.staff_id || '').trim() === String(nextId).trim() &&
+                              isActiveAttendanceForDailyWage(r)
+                          )
+                          .sort((a, b) =>
+                            String(b?.work_date || '').localeCompare(String(a?.work_date || ''))
+                          );
+                        const matched =
+                          staffRows.find(
+                            (r) => String(r.work_date || '').slice(0, 10) === cleanDate
+                          ) ||
+                          staffRows.find(
+                            (r) => String(r.work_date || '').slice(0, 10) === todayDate
+                          ) ||
+                          null;
+                        setAttendanceId(matched ? String(matched.id) : '');
+                        setAttendanceDate(
+                          matched ? String(matched.work_date || '').slice(0, 10) : ''
+                        );
+                      } else {
+                        setAttendanceId('');
+                        setAttendanceDate('');
+                      }
+                    }
                   }}
                 />
+                <label className="mt-1.5 flex items-start gap-2 px-2.5 py-2 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-slate-100/70 transition cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={holdForAssign}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setHoldForAssign(checked);
+                      if (checked) {
+                        setAssigneeStaffId('');
+                        setAssigneeSearchText('');
+                        setAttendanceId('');
+                        setAttendanceDate('');
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                  />
+                  <span className="min-w-0 leading-tight">
+                    <span className="block text-[11px] font-extrabold text-slate-800">
+                      ลงงานไว้ก่อน (รอจ่ายงาน)
+                    </span>
+                    <span className="block text-[10px] font-medium text-slate-500 mt-0.5">
+                      ซ่อนจากหน้างานว่างพนักงาน และยังไม่แจ้งเตือน LINE
+                    </span>
+                  </span>
+                </label>
               </div>
 
               {/* Dates Row */}
@@ -522,8 +691,69 @@ function QuickAddTaskModalBody({
                 </div>
               </div>
 
-              {/* Quantity / Unit / Rate / Live Total */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {/* Compensation Mode Toggle */}
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  รูปแบบค่าตอบแทน
+                </label>
+                <div
+                  role="group"
+                  aria-label="รูปแบบค่าตอบแทน"
+                  className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200/80"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={compensationType === 'piece_rate'}
+                    onClick={() => {
+                      setCompensationType('piece_rate');
+                      setAttendanceId('');
+                      setAttendanceDate('');
+                    }}
+                    className={`px-3 py-2 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                      compensationType === 'piece_rate'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    รายชิ้น
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={compensationType === 'daily_wage'}
+                    onClick={() => {
+                      setCompensationType('daily_wage');
+                      setUnitRate('0');
+                      if (!attendanceId) {
+                        const todayDate = getNowDateString();
+                        const autoMatch =
+                          sameDayAttendance ||
+                          staffAttendanceRows.find(
+                            (r) => String(r.work_date || '').slice(0, 10) === todayDate
+                          ) ||
+                          null;
+                        if (autoMatch) {
+                          setAttendanceId(String(autoMatch.id));
+                          setAttendanceDate(String(autoMatch.work_date || '').slice(0, 10));
+                        }
+                      }
+                    }}
+                    className={`px-3 py-2 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                      compensationType === 'daily_wage'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ค่าตอบแทนรายวัน
+                  </button>
+                </div>
+              </div>
+
+              {/* Quantity / Unit / Rate */}
+              <div
+                className={`grid gap-3 ${
+                  compensationType === 'daily_wage' ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'
+                }`}
+              >
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-700">
                     จำนวน <span className="text-rose-500">*</span>
@@ -550,27 +780,79 @@ function QuickAddTaskModalBody({
                   />
                 </div>
 
-                <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <label className="block text-xs font-bold text-slate-700">
-                    ค่าตอบแทน/หน่วย (฿)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={unitRate}
-                    onChange={(e) => setUnitRate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 tabular-nums"
-                  />
-                </div>
+                {compensationType !== 'daily_wage' && (
+                  <div className="space-y-1.5 col-span-2 sm:col-span-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      ค่าตอบแทน/หน่วย (฿)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={unitRate}
+                      onChange={(e) => setUnitRate(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 tabular-nums"
+                    />
+                  </div>
+                )}
               </div>
+
+              {compensationType === 'daily_wage' && (
+                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-indigo-800">
+                    <Clock className="w-4 h-4 text-indigo-600 shrink-0" aria-hidden="true" />
+                    <span>รวมอยู่ในค่าแรงรายวันแล้ว · ไม่คิดต้นทุนรายชิ้นซ้ำ</span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      จับคู่วันเข้า-ออกงาน
+                    </label>
+                    <StatusDropdown
+                      size="sm"
+                      ariaLabel="วันเข้างานที่จับคู่"
+                      value={attendanceId}
+                      options={staffAttendanceOptions}
+                      onChange={(val) => {
+                        const selected = staffAttendanceOptions.find(
+                          (opt) => String(opt.value) === String(val)
+                        );
+                        setAttendanceId(val || '');
+                        setAttendanceDate(selected?.workDate || '');
+                      }}
+                    />
+                    {!assigneeStaffId ? (
+                      <p className="text-[11px] font-medium text-indigo-700/80">
+                        เลือกพนักงานที่รับผิดชอบด้านบน เพื่อเลือกวันเข้า-ออกงานที่ต้องการจับคู่
+                      </p>
+                    ) : staffAttendanceRows.length === 0 ? (
+                      <p className="text-[11px] font-medium text-indigo-700/80">
+                        ยังไม่พบประวัติลงเวลาเข้างานของพนักงานคนนี้ สามารถบันทึกเป็นเหมารายวันทั่วไปได้
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+
+              {compensationType === 'piece_rate' && safeRate === 0 && sameDayAttendance && (
+                <div className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700 flex items-center gap-2">
+                  <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
+                  <span>
+                    พบเวลาเข้างาน {formatAttendanceMatchLabel(sameDayAttendance)} — ระบบจะจับคู่เป็นค่าตอบแทนรายวันให้อัตโนมัติ
+                  </span>
+                </div>
+              )}
 
               {/* Live Total Banner */}
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-600">
                   สรุปยอดค่าตอบแทนรวม ({safeQty.toLocaleString('th-TH')} {unitLabel || 'ชิ้น'})
                 </span>
-                {safeRate === 0 ? (
+                {compensationType === 'daily_wage' ? (
+                  <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    ค่าตอบแทนรายวัน
+                  </span>
+                ) : safeRate === 0 ? (
                   <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
                     รอแจ้งค่าตอบแทน
                   </span>

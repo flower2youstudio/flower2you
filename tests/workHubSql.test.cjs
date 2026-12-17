@@ -645,3 +645,111 @@ test('8. CHECK constraints reject data:/blob: base64 payloads in tutorials & wor
   assert.equal(okRes.rows[0].r.ok, true);
   assert.equal(okRes.rows[0].r.to_status, 'pending_review');
 });
+
+test('9. Cancel pending_review & waiting_payout tasks, block paid/settled/non-manager cancel', async (t) => {
+  const { pg, staff } = await createWorkHubHarness(t);
+
+  // Verify standalone patch SQL applies cleanly and idempotently
+  const patchSql = fs.readFileSync(
+    path.resolve(__dirname, '../database_scripts/fix_cancel_waiting_payout.sql'),
+    'utf8'
+  );
+  await setAuthUser(pg, null, null);
+  await pg.exec(patchSql);
+
+  // 1) Manager cancels a pending_review task -> cancelled, effective_amount = 0, payout_status = unpaid, project expenses drop
+  await setAuthUser(pg, ADMIN_AUTH_ID, 'authenticated');
+  const pendingRes = await pg.query(`
+    INSERT INTO public.work_assignments (project_id, task_code, title, assignee_staff_id, assigned_date, status, total_amount)
+    VALUES ('P-0001', 'WT-C1', 'งานรอตรวจ', $1, '2026-12-16', 'pending_review', 400)
+    RETURNING id
+  `, [staff.tech.id]);
+  const pendingTaskId = pendingRes.rows[0].id;
+
+  let proj = await pg.query(`SELECT total_expenses FROM public.projects WHERE id = 'P-0001'`);
+  assert.equal(Number(proj.rows[0].total_expenses), 400);
+
+  // Non-manager worker CANNOT cancel
+  await setAuthUser(pg, TECH_AUTH_ID, 'authenticated');
+  await assert.rejects(
+    async () => {
+      await pg.query(`SELECT public.transition_work_assignment($1, 'cancel', 'ลองยกเลิกเอง')`, [pendingTaskId]);
+    },
+    (err) => err.code === '42501'
+  );
+
+  // Manager cancels pending_review task
+  await setAuthUser(pg, ADMIN_AUTH_ID, 'authenticated');
+  let cancelRes = await pg.query(`SELECT public.transition_work_assignment($1, 'cancel', 'ยกเลิกงานรอตรวจ') AS r`, [pendingTaskId]);
+  assert.equal(cancelRes.rows[0].r.ok, true);
+  assert.equal(cancelRes.rows[0].r.to_status, 'cancelled');
+  assert.equal(Number(cancelRes.rows[0].r.effective_amount), 0);
+  assert.equal(cancelRes.rows[0].r.payout_status, 'unpaid');
+
+  proj = await pg.query(`SELECT total_expenses FROM public.projects WHERE id = 'P-0001'`);
+  assert.equal(Number(proj.rows[0].total_expenses), 0);
+
+  // 2) Manager cancels a waiting_payout task (payout_status = ready, settlement_id IS NULL)
+  const waitingRes = await pg.query(`
+    INSERT INTO public.work_assignments (project_id, task_code, title, assignee_staff_id, assigned_date, status, payout_status, total_amount)
+    VALUES ('P-0001', 'WT-C2', 'งานรอจ่าย', $1, '2026-12-16', 'waiting_payout', 'ready', 650)
+    RETURNING id
+  `, [staff.tech.id]);
+  const waitingTaskId = waitingRes.rows[0].id;
+
+  proj = await pg.query(`SELECT total_expenses FROM public.projects WHERE id = 'P-0001'`);
+  assert.equal(Number(proj.rows[0].total_expenses), 650);
+
+  // Appears in worker wages before cancel
+  await setAuthUser(pg, TECH_AUTH_ID, 'authenticated');
+  let wages = await pg.query(`SELECT * FROM public.get_my_work_assignment_wages('2026-12')`);
+  assert.equal(wages.rows.length, 1);
+  assert.equal(wages.rows[0].assignment_id, waitingTaskId);
+
+  // Manager cancels waiting_payout task
+  await setAuthUser(pg, ADMIN_AUTH_ID, 'authenticated');
+  cancelRes = await pg.query(`SELECT public.transition_work_assignment($1, 'cancel', 'ยกเลิกรอจ่าย') AS r`, [waitingTaskId]);
+  assert.equal(cancelRes.rows[0].r.ok, true);
+  assert.equal(cancelRes.rows[0].r.to_status, 'cancelled');
+  assert.equal(Number(cancelRes.rows[0].r.effective_amount), 0);
+  assert.equal(cancelRes.rows[0].r.payout_status, 'unpaid');
+
+  // Disappears from worker wages and project total_expenses drops back down
+  await setAuthUser(pg, TECH_AUTH_ID, 'authenticated');
+  wages = await pg.query(`SELECT * FROM public.get_my_work_assignment_wages('2026-12')`);
+  assert.equal(wages.rows.length, 0);
+
+  await setAuthUser(pg, ADMIN_AUTH_ID, 'authenticated');
+  proj = await pg.query(`SELECT total_expenses FROM public.projects WHERE id = 'P-0001'`);
+  assert.equal(Number(proj.rows[0].total_expenses), 0);
+
+  // 3) Manager CANNOT cancel a paid task
+  const paidRes = await pg.query(`
+    INSERT INTO public.work_assignments (project_id, task_code, title, assignee_staff_id, assigned_date, status, payout_status, total_amount)
+    VALUES ('P-0001', 'WT-C3', 'งานจ่ายแล้ว', $1, '2026-12-16', 'paid', 'paid', 500)
+    RETURNING id
+  `, [staff.tech.id]);
+  const paidTaskId = paidRes.rows[0].id;
+
+  await assert.rejects(
+    async () => {
+      await pg.query(`SELECT public.transition_work_assignment($1, 'cancel', 'พยายามยกเลิกงานจ่ายแล้ว')`, [paidTaskId]);
+    },
+    (err) => err.code === '22023'
+  );
+
+  // 4) Manager CANNOT cancel a waiting_payout task with non-null settlement_id
+  const settledRes = await pg.query(`
+    INSERT INTO public.work_assignments (project_id, task_code, title, assignee_staff_id, assigned_date, status, payout_status, settlement_id, total_amount)
+    VALUES ('P-0001', 'WT-C4', 'งานปิดรอบจ่ายแล้ว', $1, '2026-12-16', 'waiting_payout', 'ready', gen_random_uuid(), 700)
+    RETURNING id
+  `, [staff.tech.id]);
+  const settledTaskId = settledRes.rows[0].id;
+
+  await assert.rejects(
+    async () => {
+      await pg.query(`SELECT public.transition_work_assignment($1, 'cancel', 'พยายามยกเลิกงานปิดรอบ')`, [settledTaskId]);
+    },
+    (err) => err.code === '22023'
+  );
+});

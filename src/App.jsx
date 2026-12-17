@@ -6040,6 +6040,12 @@ const App = () => {
                 quantity: Number(draft?.quantity || 1),
                 unit_label: draft?.unit_label || 'ชิ้น',
                 unit_rate: Number(draft?.unit_rate || 0),
+                compensation_type: draft?.compensation_type || 'piece_rate',
+                attendance_id: draft?.attendance_id || null,
+                attendance_date: draft?.attendance_date || null,
+                hold_for_assign: Boolean(
+                  draft?.hold_for_assign || (draft?.status === 'assigned' && !draft?.assignee_staff_id)
+                ),
                 created_by: creatorId || undefined
               })
             )

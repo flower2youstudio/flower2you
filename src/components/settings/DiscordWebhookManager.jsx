@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Edit3,
@@ -102,23 +102,27 @@ export default function DiscordWebhookManager({ onToast = null }) {
   const [formError, setFormError] = useState('');
   const [isSavingForm, setIsSavingForm] = useState(false);
 
-  const notify = useCallback(
-    (message, type = 'info') => {
-      if (typeof onToast === 'function') {
-        onToast(message, type);
-      } else {
-        setLocalToast({ message, type });
-      }
-    },
-    [onToast]
-  );
+  const onToastRef = useRef(onToast);
+  const hasLoadedOnceRef = useRef(false);
+
+  useEffect(() => {
+    onToastRef.current = onToast;
+  }, [onToast]);
+
+  const notify = useCallback((message, type = 'info') => {
+    if (typeof onToastRef.current === 'function') {
+      onToastRef.current(message, type);
+    } else {
+      setLocalToast({ message, type });
+    }
+  }, []);
 
   const loadWebhooks = useCallback(
     async ({ silent = false } = {}) => {
-      if (silent) {
-        setIsRefreshing(true);
-      } else {
+      if (!silent && !hasLoadedOnceRef.current) {
         setIsLoading(true);
+      } else {
+        setIsRefreshing(true);
       }
       try {
         const rows = await fetchDiscordWebhooks();
@@ -126,6 +130,7 @@ export default function DiscordWebhookManager({ onToast = null }) {
       } catch (err) {
         notify(sanitizeUserError(err, 'ไม่สามารถโหลดรายการ Discord Webhook ได้'), 'error');
       } finally {
+        hasLoadedOnceRef.current = true;
         setIsLoading(false);
         setIsRefreshing(false);
       }

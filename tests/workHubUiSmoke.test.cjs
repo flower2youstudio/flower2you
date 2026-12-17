@@ -142,6 +142,12 @@ function createMockServices() {
         };
       },
       loadProjectWorkAssignments: async () => [],
+      loadProjectThumbnailsByIds: async () => ({
+        'P-0406': {
+          image: 'https://lh3.googleusercontent.com/d/PROJ_COVER_0406',
+          name: 'Zeenunew แบรคดรอปเล็ก'
+        }
+      }),
       createWorkAssignment: async (p) => ({ id: 'new-1', ...p }),
       updateWorkAssignment: async (id, patch) => ({ id, ...patch }),
       deleteWorkAssignment: async () => true,
@@ -157,7 +163,20 @@ function createMockServices() {
       }),
       markWorkAssignmentRead: async () => {},
       dispatchWorkNotification: async () => {},
-      subscribeWorkHubRealtime: () => () => {}
+      subscribeWorkHubRealtime: () => () => {},
+      fetchLineBots: async () => [],
+      saveLineBot: async (b) => b,
+      deleteLineBot: async () => true,
+      fetchStaffLineBindings: async () => [],
+      generateStaffLineLinkCode: async () => ({ link_code: '123456' }),
+      bindStaffLineUserId: async () => ({ ok: true }),
+      unlinkStaffLineBinding: async () => true,
+      sendTestNotification: async () => ({ ok: true }),
+      syncLineBotQuotas: async () => ({ ok: true, quotas: [] }),
+      fetchDiscordWebhooks: async () => [],
+      saveDiscordWebhook: async (w) => w,
+      deleteDiscordWebhook: async () => true,
+      triggerDiscordDailySummary: async () => ({ ok: true })
     },
     tutorialService: {
       loadTutorialsLocalFirst: async (onUpdate) => {
@@ -176,12 +195,29 @@ function createMockServices() {
       getProductById: async () => MOCK_PRODUCTS[0],
       saveProduct: async (p) => p,
       deleteProduct: async () => ({ ok: true })
+    },
+    attendanceService: {
+      loadAttendanceLocalFirst: async (onUpdate) => {
+        if (typeof onUpdate === 'function') onUpdate([]);
+        return [];
+      },
+      upsertAttendanceRecord: async (x) => x,
+      deleteAttendanceRecord: async () => true,
+      computeWorkHours: () => 0,
+      getCurrentTimeHHMM: () => '09:00',
+      getTodayDateStr: () => '2026-12-17'
     }
   };
 }
 
-async function loadComponent(relPath) {
+async function loadComponent(relPath, mockOverrides = {}) {
   const mocks = createMockServices();
+  if (mockOverrides.workAssignmentService) {
+    Object.assign(mocks.workAssignmentService, mockOverrides.workAssignmentService);
+  }
+  if (mockOverrides.attendanceService) {
+    Object.assign(mocks.attendanceService, mockOverrides.attendanceService);
+  }
   global.__WORKHUB_MOCKS__ = mocks;
 
   const mockPlugin = {
@@ -199,6 +235,10 @@ async function loadComponent(relPath) {
         path: 'mock:productService',
         namespace: 'mock'
       }));
+      build.onResolve({ filter: /attendanceService(\.js)?$/ }, () => ({
+        path: 'mock:attendanceService',
+        namespace: 'mock'
+      }));
       build.onResolve({ filter: /supabaseClient(\.js)?$/ }, () => ({
         path: 'mock:supabaseClient',
         namespace: 'mock'
@@ -213,9 +253,14 @@ async function loadComponent(relPath) {
             contents: `const m = globalThis.__WORKHUB_MOCKS__.workAssignmentService;
               export const {
                 loadWorkAssignmentsScopedLocalFirst, loadWorkAssignmentDetail, loadProjectWorkAssignments,
+                loadProjectThumbnailsByIds,
                 createWorkAssignment, updateWorkAssignment, deleteWorkAssignment,
                 claimWorkAssignment, transitionWorkAssignment, getWorkUnreadBadgeCount,
-                markWorkAssignmentRead, dispatchWorkNotification, subscribeWorkHubRealtime
+                markWorkAssignmentRead, dispatchWorkNotification, subscribeWorkHubRealtime,
+                fetchLineBots, saveLineBot, deleteLineBot, fetchStaffLineBindings,
+                generateStaffLineLinkCode, bindStaffLineUserId, unlinkStaffLineBinding,
+                sendTestNotification, syncLineBotQuotas, fetchDiscordWebhooks, saveDiscordWebhook,
+                deleteDiscordWebhook, triggerDiscordDailySummary
               } = m;
               export default m;`
           };
@@ -231,6 +276,13 @@ async function loadComponent(relPath) {
           return {
             contents: `const m = globalThis.__WORKHUB_MOCKS__.productService;
               export const { loadProductsLocalFirst, getProductById, saveProduct, deleteProduct } = m;
+              export default m;`
+          };
+        }
+        if (args.path === 'mock:attendanceService') {
+          return {
+            contents: `const m = globalThis.__WORKHUB_MOCKS__.attendanceService;
+              export const { loadAttendanceLocalFirst, upsertAttendanceRecord, deleteAttendanceRecord, computeWorkHours, getCurrentTimeHHMM, getTodayDateStr } = m;
               export default m;`
           };
         }
@@ -576,5 +628,672 @@ test('TaskDetailModal.jsx shows friendly error instead of infinite spinner on in
   const bodyText = document.body.textContent;
   assert.ok(bodyText.includes('ไม่พบรหัสงานที่ถูกต้อง'), 'must show clean Thai UUID validation error');
   assert.equal(bodyText.includes('กำลังโหลดรายละเอียดงาน...'), false, 'must NOT stay stuck on loading spinner');
+  cleanup();
+});
+
+test('Toast.jsx renders in document.body portal with zIndex >= 400 (strictly above ConfirmDialog 170)', async () => {
+  const Toast = await loadComponent('src/components/common/Toast.jsx');
+
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(Toast, {
+        message: 'ทดสอบ',
+        type: 'error',
+        onClose: () => {}
+      })
+    );
+    await flush();
+  });
+
+  assert.equal(view.container.textContent, '', 'Toast must render via portal outside local container');
+  const alertEl = document.body.querySelector('[role="alert"]');
+  assert.ok(alertEl, 'error Toast must render role="alert" in document.body portal');
+  assert.ok(alertEl.textContent.includes('ทดสอบ'), 'Toast must render provided message');
+
+  const portalWrapper = alertEl.parentElement;
+  assert.equal(portalWrapper.parentElement, document.body, 'Toast portal wrapper must mount directly under document.body');
+  const zIndex = Number(portalWrapper.style.zIndex);
+  assert.ok(Number.isFinite(zIndex) && zIndex >= 400 && zIndex > 170, `Toast zIndex (${zIndex}) must be >= 400 and strictly greater than ConfirmDialog (170)`);
+  cleanup();
+});
+
+test('LineMultiBotManager calls fetchLineBots once and never flashes loading spinner when onToast changes', async () => {
+  let fetchLineBotsCount = 0;
+  const sampleBot = {
+    id: 'bot-001',
+    name: 'บอทแจ้งเตือนกลาง',
+    line_official_id: '@flower2u',
+    routing_mode: 'shared_pool',
+    monthly_push_count: 12,
+    monthly_push_limit: 300,
+    is_active: true
+  };
+
+  const LineMultiBotManager = await loadComponent('src/components/settings/LineMultiBotManager.jsx', {
+    workAssignmentService: {
+      fetchLineBots: async () => {
+        fetchLineBotsCount += 1;
+        return [sampleBot];
+      },
+      fetchStaffLineBindings: async () => []
+    }
+  });
+
+  const prevClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async () => {} },
+    configurable: true
+  });
+
+  let fn1Calls = 0;
+  const fn1 = () => { fn1Calls += 1; };
+  const fn2Calls = [];
+  const fn2 = (message, type) => { fn2Calls.push({ message, type }); };
+
+  try {
+    let view;
+    await act(async () => {
+      view = render(
+        React.createElement(LineMultiBotManager, {
+          staffList: [{ id: '2621001', full_name: 'น้าแนน' }],
+          onToast: fn1
+        })
+      );
+      await flush();
+    });
+
+    assert.equal(fetchLineBotsCount, 1, 'fetchLineBots must be called once on mount');
+    assert.ok(view.container.textContent.includes('บอทแจ้งเตือนกลาง'), 'bot card must render');
+    assert.equal(view.container.textContent.includes('กำลังโหลดรายการ LINE Bot...'), false);
+
+    // Re-render with a brand-new onToast callback identity
+    await act(async () => {
+      view.rerender(
+        React.createElement(LineMultiBotManager, {
+          staffList: [{ id: '2621001', full_name: 'น้าแนน' }],
+          onToast: fn2
+        })
+      );
+      await flush();
+    });
+
+    assert.equal(fetchLineBotsCount, 1, 're-rendering with new onToast must NOT refetch fetchLineBots');
+    assert.equal(view.container.textContent.includes('กำลังโหลดรายการ LINE Bot...'), false, 'must NOT re-display loading spinner on onToast change');
+
+    // Click the Copy Webhook URL button so the latest onToast (fn2) fires
+    const copyBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+      b.textContent.trim() === 'คัดลอก'
+    );
+    assert.ok(copyBtn, 'must find Copy Webhook URL button');
+
+    await act(async () => {
+      fireEvent.click(copyBtn);
+      await flush();
+    });
+
+    assert.equal(fn1Calls, 0, 'stale onToast fn1 must not be called');
+    assert.equal(fn2Calls.length, 1, 'latest onToast fn2 must fire when Copy Webhook URL is clicked');
+    assert.equal(fn2Calls[0].type, 'success');
+    assert.equal(fetchLineBotsCount, 1, 'fetchLineBots must still have been called only once');
+    assert.ok(view.container.textContent.includes('บอทแจ้งเตือนกลาง'), 'bot card must remain rendered');
+    assert.equal(view.container.textContent.includes('กำลังโหลดรายการ LINE Bot...'), false, 'must NEVER re-display loading spinner');
+  } finally {
+    if (prevClipboardDescriptor) {
+      Object.defineProperty(navigator, 'clipboard', prevClipboardDescriptor);
+    } else {
+      delete navigator.clipboard;
+    }
+    cleanup();
+  }
+});
+
+test('Tasks.jsx groups tasks under Project Section Headers with photos/placeholders, manager เปิดโปรเจกต์ button, and zero nested buttons', async () => {
+  const GROUPED_TASKS = [
+    {
+      ...MOCK_TASKS[0],
+      id: '00000000-0000-4000-8000-000000000101',
+      task_code: 'T-2612-101',
+      project_id: 'P-0386',
+      project_name: 'ซุ้มดอกไม้คอนเสิร์ต',
+      title: 'งานมีรูปประกอบ',
+      media_snapshot: [{ type: 'image', url: 'https://lh3.googleusercontent.com/d/TASK_IMG_1' }]
+    },
+    {
+      ...MOCK_TASKS[1],
+      id: '00000000-0000-4000-8000-000000000102',
+      task_code: 'T-2612-102',
+      project_id: 'P-0406',
+      project_name: 'Zeenunew แบรคดรอปเล็ก',
+      title: 'งานไม่มีรูปประกอบ',
+      media_snapshot: [],
+      steps_snapshot: []
+    }
+  ];
+
+  const Tasks = await loadComponent('src/Tasks.jsx', {
+    workAssignmentService: {
+      loadWorkAssignmentsScopedLocalFirst: async (_opts, onUpdate) => {
+        if (typeof onUpdate === 'function') onUpdate(GROUPED_TASKS);
+        return GROUPED_TASKS;
+      },
+      loadProjectThumbnailsByIds: async () => ({
+        'P-0406': {
+          image: 'https://lh3.googleusercontent.com/d/PROJ_COVER_0406',
+          name: 'Zeenunew แบรคดรอปเล็ก'
+        }
+      })
+    }
+  });
+
+  let openedProjectId = null;
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(Tasks, {
+        userProfile: { id: '2611001', staffCode: '2611001', name: 'หัวหน้า', role: 'admin' },
+        rolePermissions: { canManageTasks: true, isAdmin: true },
+        activities: [
+          { id: 'P-0386', name: 'ซุ้มดอกไม้คอนเสิร์ต', totalRevenue: 99999 },
+          { id: 'P-0406', name: 'Zeenunew แบรคดรอปเล็ก', totalRevenue: 88888 }
+        ],
+        staffList: [{ id: '2621001', full_name: 'น้าแนน' }],
+        onOpenProject: (pid) => {
+          openedProjectId = pid;
+        },
+        isActive: true
+      })
+    );
+    await flush();
+  });
+
+  const sections = Array.from(view.container.querySelectorAll('section'));
+  assert.equal(sections.length, 2, 'must render 2 project group sections');
+  assert.ok(sections[0].textContent.includes('P-0386'));
+  assert.ok(sections[0].textContent.includes('ซุ้มดอกไม้คอนเสิร์ต'));
+  assert.ok(sections[1].textContent.includes('P-0406'));
+  assert.ok(sections[1].textContent.includes('Zeenunew แบรคดรอปเล็ก'));
+
+  // Grouped cards must omit redundant [P-0386] tag inside <article> while showing task code
+  const articles = Array.from(view.container.querySelectorAll('article'));
+  assert.equal(articles.length, 2);
+  assert.ok(articles[0].textContent.includes('T-2612-101'));
+  assert.equal(articles[0].textContent.includes('[P-0386]'), false, 'grouped card must not duplicate [P-0386] tag');
+  assert.ok(articles[0].querySelector('img[src*="TASK_IMG_1"]'), 'card with media must render <img>');
+  assert.ok(sections[1].querySelector('img[src*="PROJ_COVER_0406"]'), 'project header must render project thumbnail');
+  assert.equal(articles[1].querySelector('img'), null, 'card without task/tutorial media must NOT duplicate project photo');
+  assert.ok(articles[1].textContent.includes('photo'), 'card without photo must render neutral gray photo placeholder');
+
+  // Zero nested buttons inside buttons
+  const nestedButtons = view.container.querySelectorAll('button button');
+  assert.equal(nestedButtons.length, 0, 'must NEVER render nested <button> inside <button>');
+
+  // Manager เปิดโปรเจกต์ button works
+  const openProjBtns = Array.from(view.container.querySelectorAll('button')).filter((b) =>
+    b.textContent.includes('เปิดโปรเจกต์')
+  );
+  assert.equal(openProjBtns.length, 2);
+  await act(async () => {
+    fireEvent.click(openProjBtns[1]);
+  });
+  assert.equal(openedProjectId, 'P-0406');
+  cleanup();
+});
+
+test('LineMultiBotManager auto-extracts Chat ID from pasted LINE /chatid message and collapses bind inputs when assigned bot is already linked', async () => {
+  const savedCalls = [];
+  const sampleAssignedBot = {
+    id: 'bot-assigned-1',
+    name: 'Flower2you_Test',
+    line_official_id: '@259vlupm',
+    routing_mode: 'assigned_staff',
+    linked_staff_id: '2611001',
+    monthly_push_count: 1,
+    monthly_push_limit: 300,
+    is_active: true
+  };
+  let currentBindings = [
+    {
+      id: 'bind-1',
+      staff_id: '2611001',
+      bot_id: 'bot-assigned-1',
+      line_user_id: 'U839965c55aa4b3ce177485989aad92c5',
+      line_display_name: 'ผูกด้วย Chat ID',
+      is_active: true
+    }
+  ];
+
+  const LineMultiBotManager = await loadComponent('src/components/settings/LineMultiBotManager.jsx', {
+    workAssignmentService: {
+      fetchLineBots: async () => [sampleAssignedBot],
+      fetchStaffLineBindings: async () => currentBindings,
+      bindStaffLineUserId: async (args) => {
+        savedCalls.push(args);
+        const updated = {
+          id: 'bind-1',
+          staff_id: args.staffId,
+          bot_id: args.botId,
+          line_user_id: args.lineUserId,
+          line_display_name: 'ผูกด้วย Chat ID',
+          is_active: true
+        };
+        currentBindings = [updated];
+        return updated;
+      }
+    }
+  });
+
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(LineMultiBotManager, {
+        staffList: [{ id: '2611001', full_name: 'Lukyeekubbbbb' }],
+        onToast: () => {}
+      })
+    );
+    await flush();
+  });
+
+  // Already linked assigned_staff bot hides redundant empty input behind toggle button
+  assert.ok(view.container.textContent.includes('ผูกบัญชีแล้ว'));
+  assert.ok(view.container.textContent.includes('U839965c55aa4b3ce177485989aad92c5'));
+  assert.equal(view.container.querySelector('input[aria-label*="LINE User ID"]'), null);
+
+  // Click toggle to re-bind and paste the FULL copied LINE /chatid message
+  const toggleBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+    b.textContent.includes('เปลี่ยน Chat ID / ผูกใหม่')
+  );
+  assert.ok(toggleBtn, 'must show เปลี่ยน Chat ID / ผูกใหม่ toggle');
+  await act(async () => {
+    fireEvent.click(toggleBtn);
+    await flush();
+  });
+
+  const input = view.container.querySelector('input[aria-label*="LINE User ID"]');
+  assert.ok(input, 'input should appear after clicking toggle');
+
+  const fullCopiedLineText =
+    '09:44 Flower2you_Test รหัส LINE User ID (Chat ID) ของคุณคือข้อความด้านล่างนี้ กดคัดลอกส่งให้ผู้ดูแลเพื่อผูกบัญชีได้เลยค่ะ:\n U11112222333344445555666677778888';
+  await act(async () => {
+    fireEvent.change(input, { target: { value: fullCopiedLineText } });
+    await flush();
+  });
+  assert.equal(
+    input.value,
+    'U11112222333344445555666677778888',
+    'pasting full LINE /chatid text must auto-extract the 33-char LINE User ID'
+  );
+
+  const bindBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+    b.textContent.includes('ผูกด้วย Chat ID')
+  );
+  await act(async () => {
+    fireEvent.click(bindBtn);
+    await flush();
+  });
+
+  assert.equal(savedCalls.length, 1);
+  assert.equal(savedCalls[0].lineUserId, 'U11112222333344445555666677778888');
+  assert.ok(view.container.textContent.includes('U11112222333344445555666677778888'));
+  // Collapses cleanly back after saving
+  assert.equal(view.container.querySelector('input[aria-label*="LINE User ID"]'), null);
+  cleanup();
+});
+
+test('ProjectWorkAssignmentsSection allows managers to edit and delete ANY status (including paid & cancelled) with status dropdown, daily-wage toggle, and held-draft checkbox', async () => {
+  const ProjectWorkAssignmentsSection = await loadComponent('src/components/tasks/ProjectWorkAssignmentsSection.jsx');
+
+  const sampleRows = [
+    {
+      id: '00000000-0000-4000-8000-000000000201',
+      task_code: 'T-2612-201',
+      title: 'งานที่ยกเลิกแล้ว',
+      assignee_staff_id: '2621001',
+      assigned_date: '2026-12-16',
+      quantity: 10,
+      unit_label: 'ชิ้น',
+      unit_rate: 20,
+      total_amount: 200,
+      effective_amount: 0,
+      status: 'cancelled',
+      payout_status: 'unpaid'
+    },
+    {
+      id: '00000000-0000-4000-8000-000000000202',
+      task_code: 'T-2612-202',
+      title: 'งานที่จ่ายเงินแล้ว',
+      assignee_staff_id: '2621001',
+      assigned_date: '2026-12-16',
+      quantity: 10,
+      unit_label: 'ชิ้น',
+      unit_rate: 20,
+      total_amount: 200,
+      effective_amount: 200,
+      status: 'paid',
+      payout_status: 'paid'
+    }
+  ];
+
+  // 1. Manager sees Edit & Delete on BOTH cancelled and paid rows
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(ProjectWorkAssignmentsSection, {
+        projectId: 'P-0386',
+        isNewProject: false,
+        assignments: sampleRows,
+        staffOptions: [{ id: '2621001', value: '2621001', label: 'น้าแนน' }],
+        tutorials: MOCK_TUTORIALS,
+        disabled: false,
+        canManageTasks: true
+      })
+    );
+    await flush();
+  });
+
+  const editBtns = view.container.querySelectorAll('button[aria-label="แก้ไขรายการงาน"]');
+  const deleteBtns = view.container.querySelectorAll('button[aria-label="ลบรายการงาน"]');
+
+  assert.equal(editBtns.length, 2, 'manager must see Edit button on BOTH cancelled and paid rows');
+  assert.equal(deleteBtns.length, 2, 'manager must see Delete button on BOTH cancelled and paid rows');
+
+  // Clicking Edit on paid row opens inline form with StatusDropdown, daily-wage toggle, and held-draft checkbox
+  await act(async () => {
+    fireEvent.click(editBtns[1]);
+    await flush();
+  });
+  assert.ok(view.container.textContent.includes('สถานะงาน'), 'edit form must show สถานะงาน');
+  assert.ok(view.container.textContent.includes('ค่าตอบแทนรายวัน'), 'edit form must show ค่าตอบแทนรายวัน option');
+  assert.ok(view.container.textContent.includes('ลงงานไว้ก่อน (รอจ่ายงาน)'), 'edit form must show ลงงานไว้ก่อน checkbox');
+  cleanup();
+
+  // 2. Non-manager sees NEITHER Edit nor Delete
+  await act(async () => {
+    view = render(
+      React.createElement(ProjectWorkAssignmentsSection, {
+        projectId: 'P-0386',
+        isNewProject: false,
+        assignments: sampleRows,
+        staffOptions: [{ id: '2621001', value: '2621001', label: 'น้าแนน' }],
+        tutorials: MOCK_TUTORIALS,
+        disabled: false,
+        canManageTasks: false
+      })
+    );
+    await flush();
+  });
+  assert.equal(view.container.querySelectorAll('button[aria-label="แก้ไขรายการงาน"]').length, 0);
+  assert.equal(view.container.querySelectorAll('button[aria-label="ลบรายการงาน"]').length, 0);
+  cleanup();
+});
+
+test('TaskDetailModal renders embedded tutorial/sub-images, shows ลบงาน on cancelled unpaid task, opens custom ConfirmDialog, and does not remount on updated_at change', async () => {
+  const cancelledTask = {
+    ...MOCK_TASKS[0],
+    id: '00000000-0000-4000-8000-000000000301',
+    task_code: 'T-2612-301',
+    status: 'cancelled',
+    payout_status: 'unpaid',
+    updated_at: '2026-12-16T08:00:00Z'
+  };
+
+  const TaskDetailModal = await loadComponent('src/components/tasks/TaskDetailModal.jsx', {
+    workAssignmentService: {
+      loadWorkAssignmentDetail: async () => ({
+        ...cancelledTask,
+        assignment: cancelledTask,
+        logs: [],
+        steps_snapshot: [],
+        media_snapshot: [],
+        tutorial: null
+      })
+    }
+  });
+
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(TaskDetailModal, {
+        isOpen: true,
+        onClose: () => {},
+        taskId: cancelledTask.id,
+        initialTask: cancelledTask,
+        userProfile: { id: '2611001', staffCode: '2611001', name: 'หัวหน้า', role: 'admin' },
+        rolePermissions: { canManageTasks: true, isAdmin: true },
+        staffList: [{ id: '2621001', full_name: 'น้าแนน' }],
+        tutorials: MOCK_TUTORIALS
+      })
+    );
+    await flush();
+  });
+
+  const bodyText = document.body.textContent;
+  assert.ok(bodyText.includes('ตัวอย่างสอนทำ & รูปภาพย่อย'), 'must render unified tutorial/sub-images section');
+  assert.ok(bodyText.includes('รูปภาพย่อย'), 'must render รูปภาพย่อย sub-section');
+  assert.ok(bodyText.includes('ตัวอย่างสอนทำ'), 'must render ตัวอย่างสอนทำ sub-section');
+
+  const deleteBtn = Array.from(document.body.querySelectorAll('button')).find(
+    (b) => b.textContent.trim() === 'ลบงาน'
+  );
+  assert.ok(deleteBtn, 'manager must see ลบงาน button for cancelled unpaid task');
+
+  // Verify ModalShell stays mounted across updated_at prop change (no remount/animation flicker)
+  const dialogBefore = document.body.querySelector('[role="dialog"]');
+  assert.ok(dialogBefore, 'must find mounted dialog node');
+
+  await act(async () => {
+    view.rerender(
+      React.createElement(TaskDetailModal, {
+        isOpen: true,
+        onClose: () => {},
+        taskId: cancelledTask.id,
+        initialTask: { ...cancelledTask, updated_at: '2026-12-16T10:00:00Z' },
+        userProfile: { id: '2611001', staffCode: '2611001', name: 'หัวหน้า', role: 'admin' },
+        rolePermissions: { canManageTasks: true, isAdmin: true },
+        staffList: [{ id: '2621001', full_name: 'น้าแนน' }],
+        tutorials: MOCK_TUTORIALS
+      })
+    );
+    await flush();
+  });
+
+  const dialogAfter = document.body.querySelector('[role="dialog"]');
+  assert.strictEqual(dialogAfter, dialogBefore, 'ModalShell dialog node must stay identical across updated_at change');
+
+  // Clicking ลบงาน opens custom ConfirmDialog (never native window.confirm)
+  await act(async () => {
+    fireEvent.click(deleteBtn);
+    await flush();
+  });
+  assert.ok(document.body.textContent.includes('ยืนยันการลบงานถาวร'), 'clicking ลบงาน must open custom ConfirmDialog');
+  cleanup();
+});
+
+test('LineMultiBotManager displays live LINE quota remaining messages, synced badge, and manual check button', async () => {
+  const sampleBot = {
+    id: 'bot-001',
+    name: 'Flower2you_Test',
+    line_official_id: '@259vlupm',
+    routing_mode: 'shared_pool',
+    monthly_push_count: 1,
+    monthly_push_limit: 300,
+    is_active: true
+  };
+
+  const LineMultiBotManager = await loadComponent('src/components/settings/LineMultiBotManager.jsx', {
+    workAssignmentService: {
+      fetchLineBots: async () => [sampleBot],
+      fetchStaffLineBindings: async () => [],
+      syncLineBotQuotas: async () => ({
+        ok: true,
+        quotas: [
+          {
+            botId: 'bot-001',
+            used: 18,
+            limit: 200,
+            remaining: 182,
+            quotaType: 'limited',
+            synced: true,
+            checkedAt: '2026-12-17T03:30:00Z'
+          }
+        ]
+      })
+    }
+  });
+
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(LineMultiBotManager, {
+        staffList: [{ id: '2611001', full_name: 'หัวหน้า' }],
+        onToast: () => {}
+      })
+    );
+    await flush();
+  });
+
+  const text = view.container.textContent;
+  assert.ok(text.includes('เหลือฟรี 182 ข้อความ'), `expected remaining free quota pill in: ${text}`);
+  assert.ok(text.includes('อัปเดตสดจาก LINE'), 'must show live-synced badge from LINE API');
+  const checkBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+    b.textContent.includes('เช็กโควต้าล่าสุด')
+  );
+  assert.ok(checkBtn, 'must render เช็กโควต้าล่าสุด manual sync button');
+  cleanup();
+});
+
+test('TaskDetailModal allows full edit/delete on paid tasks, auto-displays ค่าตอบแทนรายวัน when attendance matches, and renders edit audit logs', async () => {
+  const paidZeroRateTask = {
+    ...MOCK_TASKS[0],
+    id: '00000000-0000-4000-8000-000000000401',
+    task_code: 'T-2612-401',
+    title: 'ทดสอบจ่ายรายวัน',
+    assignee_staff_id: '2621001',
+    assigned_date: '2026-12-17',
+    quantity: 1,
+    unit_rate: 0,
+    total_amount: 0,
+    effective_amount: 0,
+    status: 'paid',
+    payout_status: 'paid'
+  };
+
+  const TaskDetailModal = await loadComponent('src/components/tasks/TaskDetailModal.jsx', {
+    workAssignmentService: {
+      loadWorkAssignmentDetail: async () => ({
+        assignment: paidZeroRateTask,
+        logs: [
+          {
+            id: 'log-1',
+            action: 'update',
+            actor_staff_id: '2611001',
+            actor_source: 'web',
+            note: 'สถานะ: จ่ายเงินแล้ว → อนุมัติแล้ว (รอจ่าย)',
+            meta: { actor_name: 'Lukyeekubbbbb' },
+            created_at: '2026-12-17T03:45:00Z'
+          }
+        ],
+        tutorial: null
+      })
+    }
+  });
+
+  await act(async () => {
+    render(
+      React.createElement(TaskDetailModal, {
+        isOpen: true,
+        onClose: () => {},
+        taskId: paidZeroRateTask.id,
+        initialTask: paidZeroRateTask,
+        userProfile: { id: '2611001', staffCode: '2611001', name: 'Lukyeekubbbbb', role: 'admin' },
+        rolePermissions: { canManageTasks: true, isAdmin: true },
+        staffList: [{ id: '2621001', full_name: 'น้าแนน' }],
+        tutorials: MOCK_TUTORIALS,
+        attendanceRecords: [
+          {
+            id: 'att-1',
+            staff_id: '2621001',
+            work_date: '2026-12-17',
+            clock_in: '09:00',
+            clock_out: '18:00',
+            status: 'present'
+          }
+        ]
+      })
+    );
+    await flush();
+  });
+
+  const text = document.body.textContent;
+  assert.ok(text.includes('ค่าตอบแทนรายวัน'), 'same-day attendance must auto-display ค่าตอบแทนรายวัน');
+  assert.ok(text.includes('แก้ไขรายละเอียดงาน'), 'audit timeline must display update action label');
+  assert.ok(text.includes('โดย Lukyeekubbbbb'), 'audit timeline must display actor name from meta');
+  assert.ok(text.includes('เลือกตัวอย่างสอนทำ'), 'manager must still see tutorial picker on paid task');
+  assert.ok(text.includes('เพิ่มรูปภาพย่อย'), 'manager must still see add sub-image button on paid task');
+  assert.ok(
+    Array.from(document.body.querySelectorAll('button')).some((b) => b.textContent.trim() === 'ลบงาน'),
+    'manager must see ลบงาน button on paid task'
+  );
+
+  const editBtn = Array.from(document.body.querySelectorAll('button')).find(
+    (b) => b.textContent.trim() === 'แก้ไข'
+  );
+  assert.ok(editBtn, 'manager must see แก้ไข button on paid task');
+  await act(async () => {
+    fireEvent.click(editBtn);
+    await flush();
+  });
+  assert.ok(document.body.textContent.includes('แก้ไขรายละเอียดงานทั้งหมด'));
+  assert.ok(document.body.textContent.includes('ลงงานไว้ก่อน (รอจ่ายงาน)'));
+  cleanup();
+});
+
+test('HomeWorkSummaryCard always displays งานว่างรอรับ counter and open-pool tasks for workers even with zero assigned tasks', async () => {
+  const HomeWorkSummaryCard = await loadComponent('src/components/home/HomeWorkSummaryCard.jsx', {
+    workAssignmentService: {
+      loadWorkAssignmentsScopedLocalFirst: async (_opts, onUpdate) => {
+        const openOnly = [MOCK_TASKS[1]];
+        if (typeof onUpdate === 'function') onUpdate(openOnly);
+        return openOnly;
+      },
+      getWorkUnreadBadgeCount: async () => ({
+        unread_count: 1,
+        open_pool_count: 1,
+        pending_review_count: 0,
+        rejected_count: 0,
+        revision_count: 0,
+        new_assigned_count: 0
+      })
+    }
+  });
+
+  let navArg = null;
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(HomeWorkSummaryCard, {
+        userProfile: { id: '2621009', staffCode: '2621009', name: 'หยี2', role: 'technician' },
+        rolePermissions: { canManageTasks: false, isAdmin: false },
+        onNavigateTasks: (arg) => {
+          navArg = arg;
+        }
+      })
+    );
+    await flush();
+  });
+
+  const text = view.container.textContent;
+  assert.ok(text.includes('งานว่างรอรับ'), 'worker home summary must always show งานว่างรอรับ counter');
+  assert.ok(text.includes('งานว่างเปิดรับขณะนี้'), 'worker home summary must display open-pool section');
+  assert.ok(text.includes('ผูกโบว์ซาติน'), 'worker home summary must preview open-pool task title');
+
+  const claimPreviewBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+    b.textContent.includes('ดู / รับงาน')
+  );
+  assert.ok(claimPreviewBtn, 'must show ดู / รับงาน button on open-pool preview');
+  await act(async () => {
+    fireEvent.click(claimPreviewBtn);
+  });
+  assert.equal(navArg?.tab, 'open_pool');
   cleanup();
 });

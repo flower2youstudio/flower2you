@@ -129,7 +129,10 @@ export const workAssignmentFormSchema = z.object({
   ),
   unit_rate: z.coerce
     .number({ error: 'ค่าตอบแทนต่อหน่วยต้องเป็นตัวเลข' })
-    .min(0, 'ค่าตอบแทนต่อหน่วยต้องไม่ติดลบ')
+    .min(0, 'ค่าตอบแทนต่อหน่วยต้องไม่ติดลบ'),
+  compensation_type: z.enum(['piece_rate', 'daily_wage']).optional().default('piece_rate'),
+  attendance_id: nullableTrimmedString.optional().default(null),
+  attendance_date: nullableTrimmedString.optional().default(null)
 });
 
 /**

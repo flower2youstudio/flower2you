@@ -627,3 +627,330 @@ test('Tutorial Media: buildIdDriveFileName & 1-step instant upload in TutorialMe
     'TutorialMediaUploader must auto-name Drive files from generated ID'
   );
 });
+
+test('Work Hub Media & Grouping: resolveTaskCardMedia (6-tier fallback + data/blob rejection) & groupTasksByProject (zero financial leakage)', async () => {
+  const { resolveTaskCardMedia, groupTasksByProject } = await loadEsm('src/utils/workHubMath.js');
+
+  const tutorials = {
+    'tut-1': {
+      id: 'tut-1',
+      media_items: [{ type: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ' }],
+      steps: [{ image_url: 'https://lh3.googleusercontent.com/d/STEP_TUT' }]
+    },
+    'tut-2': {
+      id: 'tut-2',
+      media_items: [{ type: 'drive_video', drive_file_id: 'DRIVE_VID_123456' }],
+      steps: []
+    }
+  };
+  const projectImages = {
+    'P-0406': 'https://lh3.googleusercontent.com/d/PROJ_COVER_0406'
+  };
+
+  // Tier 1: task media_snapshot image wins over everything
+  assert.deepEqual(
+    resolveTaskCardMedia(
+      {
+        project_id: 'P-0406',
+        tutorial_id: 'tut-1',
+        media_snapshot: [{ type: 'image', url: 'https://lh3.googleusercontent.com/d/TASK_IMG' }],
+        steps_snapshot: [{ image_url: 'https://lh3.googleusercontent.com/d/STEP_IMG' }],
+        submission_images: ['https://lh3.googleusercontent.com/d/SUB_IMG']
+      },
+      { tutorialById: tutorials, projectImageById: projectImages }
+    ),
+    { url: 'https://lh3.googleusercontent.com/d/TASK_IMG', isVideo: false, source: 'task_media' }
+  );
+
+  // Rejects data:/blob: and falls through to Tier 2 (task steps_snapshot)
+  assert.deepEqual(
+    resolveTaskCardMedia(
+      {
+        project_id: 'P-0406',
+        media_snapshot: [
+          { type: 'image', url: 'data:image/png;base64,AAAA' },
+          { type: 'image', url: 'blob:http://localhost/1234' }
+        ],
+        steps_snapshot: [{ image_url: 'https://lh3.googleusercontent.com/d/STEP_OK' }]
+      },
+      { tutorialById: tutorials, projectImageById: projectImages }
+    ),
+    { url: 'https://lh3.googleusercontent.com/d/STEP_OK', isVideo: false, source: 'task_step' }
+  );
+
+  // Tier 3: linked tutorial YouTube & Drive Video thumbnails
+  assert.deepEqual(
+    resolveTaskCardMedia(
+      { project_id: 'P-0406', tutorial_id: 'tut-1', media_snapshot: [], steps_snapshot: [] },
+      { tutorialById: tutorials, projectImageById: projectImages }
+    ),
+    { url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', isVideo: true, source: 'tutorial' }
+  );
+  assert.deepEqual(
+    resolveTaskCardMedia(
+      { project_id: 'P-0406', tutorial_id: 'tut-2', media_snapshot: [], steps_snapshot: [] },
+      { tutorialById: tutorials, projectImageById: projectImages }
+    ),
+    { url: 'https://drive.google.com/thumbnail?id=DRIVE_VID_123456&sz=w800', isVideo: true, source: 'tutorial' }
+  );
+
+  // Tier 4: submission_images fallback
+  assert.deepEqual(
+    resolveTaskCardMedia(
+      { project_id: 'P-0406', submission_images: [{ url: 'https://lh3.googleusercontent.com/d/SUB_1' }] },
+      { tutorialById: tutorials, projectImageById: projectImages }
+    ),
+    { url: 'https://lh3.googleusercontent.com/d/SUB_1', isVideo: false, source: 'submission' }
+  );
+
+  // Tier 5: default includeProjectFallback=false does NOT leak project photo onto TaskCard
+  assert.deepEqual(
+    resolveTaskCardMedia(
+      { project_id: 'P-0406' },
+      { tutorialById: tutorials, projectImageById: projectImages }
+    ),
+    { url: '', isVideo: false, source: 'none' }
+  );
+
+  // Explicit opt-in includeProjectFallback=true still resolves project cover
+  assert.deepEqual(
+    resolveTaskCardMedia(
+      { project_id: 'P-0406' },
+      { tutorialById: tutorials, projectImageById: projectImages, includeProjectFallback: true }
+    ),
+    { url: 'https://lh3.googleusercontent.com/d/PROJ_COVER_0406', isVideo: false, source: 'project' }
+  );
+
+  // Tier 6: clean none
+  assert.deepEqual(
+    resolveTaskCardMedia({ project_id: 'P-9999' }, { tutorialById: tutorials, projectImageById: projectImages }),
+    { url: '', isVideo: false, source: 'none' }
+  );
+
+  // groupTasksByProject: stable order, unassigned last, counts accurate, ZERO financial leakage
+  const groups = groupTasksByProject(
+    [
+      { id: '1', project_id: '', title: 'งานทั่วไป', status: 'open' },
+      { id: '2', project_id: 'P-0406', project_name: 'Zeenunew แบรคดรอปเล็ก', status: 'waiting_payout' },
+      { id: '3', project_id: 'P-0386', status: 'pending_review' },
+      { id: '4', project_id: 'P-0406', status: 'rejected' }
+    ],
+    {
+      projectMetaById: {
+        'P-0406': {
+          name: 'Zeenunew แบรคดรอปเล็ก',
+          deliveryDateDisplay: '20/12/2569',
+          image: 'https://lh3.googleusercontent.com/d/PROJ_COVER_0406',
+          totalRevenue: 50000,
+          netProfit: 20000
+        },
+        'P-0386': {
+          name: 'ซุ้มดอกไม้คอนเสิร์ต',
+          deliveryDateDisplay: '18/12/2569',
+          image: ''
+        }
+      }
+    }
+  );
+
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].projectId, 'P-0406');
+  assert.equal(groups[0].tasks.length, 2);
+  assert.equal(groups[0].counts.total, 2);
+  assert.equal(groups[0].counts.waiting_payout, 1);
+  assert.equal(groups[0].counts.rejected, 1);
+  assert.equal(groups[0].projectImage, 'https://lh3.googleusercontent.com/d/PROJ_COVER_0406');
+  assert.equal('totalRevenue' in groups[0], false, 'group must never leak totalRevenue');
+  assert.equal('netProfit' in groups[0], false, 'group must never leak netProfit');
+
+  assert.equal(groups[1].projectId, 'P-0386');
+  assert.equal(groups[1].projectName, 'ซุ้มดอกไม้คอนเสิร์ต');
+  assert.equal(groups[1].counts.pending_review, 1);
+
+  assert.equal(groups[2].key, '__unassigned__');
+  assert.equal(groups[2].projectId, '');
+  assert.equal(groups[2].projectName, 'งานทั่วไป (ไม่ระบุโปรเจกต์)');
+});
+
+test('Tutorial Media: uploadFilesDirectToDrive flags legacy Apps Script responses with LEGACY_APPS_SCRIPT', async () => {
+  const { uploadFilesDirectToDrive } = await loadEsm('src/utils/tutorialMedia.js');
+  const originalFetch = globalThis.fetch;
+
+  const imgBlob = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], {
+    type: 'image/png'
+  });
+
+  try {
+    // Case 1: legacy Apps Script returns HTTP 200 with empty `{}` JSON
+    globalThis.fetch = async () => ({
+      ok: true,
+      async json() {
+        return {};
+      }
+    });
+
+    await assert.rejects(
+      () =>
+        uploadFilesDirectToDrive({
+          files: [{ file: imgBlob, fileName: 'qr.png' }],
+          folderId: '1dPrO7Beo7wfdzBo4UEYDgtvwXNFM1',
+          scriptUrl: 'https://script.google.com/macros/s/AKfycbLegacyScript/exec'
+        }),
+      (err) => err && err.code === 'LEGACY_APPS_SCRIPT'
+    );
+
+    // Case 2: legacy Apps Script returns status: 'error' with Unknown action message
+    globalThis.fetch = async () => ({
+      ok: true,
+      async json() {
+        return { status: 'error', message: 'Unknown action: createUploadSessions' };
+      }
+    });
+
+    await assert.rejects(
+      () =>
+        uploadFilesDirectToDrive({
+          files: [{ file: imgBlob, fileName: 'qr.png' }],
+          folderId: '1dPrO7Beo7wfdzBo4UEYDgtvwXNFM1',
+          scriptUrl: 'https://script.google.com/macros/s/AKfycbLegacyScript/exec'
+        }),
+      (err) => err && err.code === 'LEGACY_APPS_SCRIPT'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Work Hub Math: buildWorkAssignmentEditSummary, resolveTaskCompensation, isHeldForAssignTask & getTaskStatusMeta', async () => {
+  const {
+    buildWorkAssignmentEditSummary,
+    isActiveAttendanceForDailyWage,
+    resolveTaskCompensation,
+    isHeldForAssignTask,
+    getTaskStatusMeta
+  } = await loadEsm('src/utils/workHubMath.js');
+
+  // 1. Held-for-assign status meta & detection
+  const heldTask = { status: 'assigned', assignee_staff_id: null };
+  assert.equal(isHeldForAssignTask(heldTask), true);
+  assert.equal(getTaskStatusMeta(heldTask).shortLabel, 'รอจ่ายงาน');
+  assert.equal(getTaskStatusMeta(heldTask).label, 'ลงงานไว้ (รอจ่ายงาน)');
+  assert.equal(isHeldForAssignTask({ status: 'assigned', assignee_staff_id: '2621001' }), false);
+  assert.equal(isHeldForAssignTask({ status: 'open', assignee_staff_id: null }), false);
+
+  // 2. Edit summary diff generator
+  const summary = buildWorkAssignmentEditSummary(
+    {
+      status: 'paid',
+      title: 'ทดสอบ 2',
+      assignee_staff_id: '2611001',
+      quantity: 1,
+      unit_label: 'ชิ้น',
+      unit_rate: 0,
+      compensation_type: 'piece_rate',
+      attendance_date: null
+    },
+    {
+      status: 'waiting_payout',
+      title: 'พับกุหลาบ',
+      assignee_staff_id: null,
+      quantity: 5,
+      unit_label: 'ชิ้น',
+      unit_rate: 50,
+      compensation_type: 'daily_wage',
+      attendance_date: '2026-12-17'
+    },
+    {
+      staffNameById: { '2611001': 'Lukyeekubbbbb' }
+    }
+  );
+  assert.ok(summary.includes('สถานะ:'), `expected status diff in: ${summary}`);
+  assert.ok(summary.includes('ชื่องาน:'), `expected title diff in: ${summary}`);
+  assert.ok(summary.includes('ผู้รับผิดชอบ:'), `expected assignee diff in: ${summary}`);
+  assert.ok(summary.includes('งานว่าง'), `expected งานว่าง in: ${summary}`);
+  assert.ok(summary.includes('จำนวน:'), `expected quantity diff in: ${summary}`);
+  assert.ok(summary.includes('ค่าตอบแทน:'), `expected rate diff in: ${summary}`);
+  assert.ok(summary.includes('ค่าตอบแทนรายวัน'), `expected compensation_type diff in: ${summary}`);
+
+  // No-diff fallback
+  assert.equal(
+    buildWorkAssignmentEditSummary({ title: 'A', status: 'open' }, { title: 'A', status: 'open' }),
+    'แก้ไขรายละเอียดงาน'
+  );
+
+  // 3. Attendance active helper
+  assert.equal(isActiveAttendanceForDailyWage({ status: 'present', clock_in: '09:00' }), true);
+  assert.equal(isActiveAttendanceForDailyWage({ status: 'pending', clock_in: '09:05' }), true);
+  assert.equal(isActiveAttendanceForDailyWage({ status: 'pending', clock_in: '' }), false);
+  assert.equal(isActiveAttendanceForDailyWage({ status: 'absent', clock_in: '' }), false);
+  assert.equal(isActiveAttendanceForDailyWage({ status: 'leave', clock_in: '' }), false);
+  assert.equal(isActiveAttendanceForDailyWage({ status: 'rejected', clock_in: '09:00' }), false);
+
+  const attendanceList = [
+    {
+      id: 'att-today',
+      staff_id: '2621001',
+      work_date: '2026-12-17',
+      clock_in: '09:00',
+      clock_out: '18:00',
+      status: 'present'
+    },
+    {
+      id: 'att-absent',
+      staff_id: '2621002',
+      work_date: '2026-12-17',
+      clock_in: '',
+      clock_out: '',
+      status: 'absent'
+    }
+  ];
+
+  // Explicit piece rate (> 0) NEVER gets overwritten by same-day attendance
+  const pieceComp = resolveTaskCompensation(
+    { status: 'in_progress', assignee_staff_id: '2621001', assigned_date: '2026-12-17', quantity: 10, unit_rate: 15, total_amount: 150 },
+    attendanceList
+  );
+  assert.equal(pieceComp.mode, 'piece_rate');
+  assert.equal(pieceComp.isDailyWage, false);
+  assert.equal(pieceComp.isPendingRate, false);
+
+  // Zero-rate task on same day as active attendance -> auto-matches as daily_wage!
+  const autoDaily = resolveTaskCompensation(
+    { status: 'in_progress', assignee_staff_id: '2621001', assigned_date: '2026-12-17', quantity: 1, unit_rate: 0, total_amount: 0 },
+    attendanceList
+  );
+  assert.equal(autoDaily.mode, 'daily_wage');
+  assert.equal(autoDaily.isDailyWage, true);
+  assert.equal(autoDaily.isAutoMatched, true);
+  assert.equal(autoDaily.attendanceDate, '2026-12-17');
+  assert.ok(autoDaily.attendanceLabel.includes('09:00–18:00'));
+
+  // Zero-rate task with absent attendance stays pending_rate
+  const pendingComp = resolveTaskCompensation(
+    { status: 'in_progress', assignee_staff_id: '2621002', assigned_date: '2026-12-17', quantity: 1, unit_rate: 0, total_amount: 0 },
+    attendanceList
+  );
+  assert.equal(pendingComp.mode, 'pending_rate');
+  assert.equal(pendingComp.isPendingRate, true);
+
+  // Task created 2 days earlier manually linked to today's attendance
+  const manualCrossDay = resolveTaskCompensation(
+    {
+      status: 'in_progress',
+      assignee_staff_id: '2621001',
+      assigned_date: '2026-12-15',
+      quantity: 1,
+      unit_rate: 0,
+      total_amount: 0,
+      compensation_type: 'daily_wage',
+      attendance_id: 'att-today',
+      attendance_date: '2026-12-17'
+    },
+    attendanceList
+  );
+  assert.equal(manualCrossDay.mode, 'daily_wage');
+  assert.equal(manualCrossDay.isDailyWage, true);
+  assert.equal(manualCrossDay.isAutoMatched, false);
+  assert.equal(manualCrossDay.attendanceDate, '2026-12-17');
+  assert.ok(manualCrossDay.attendanceLabel.includes('09:00–18:00'));
+});

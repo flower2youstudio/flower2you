@@ -1,9 +1,11 @@
+import { corsPreflightResponse, jsonResponse } from '../_shared/cors.ts';
 import {
   getSupabaseAdmin,
   getAppPublicUrl,
   verifyBearerRequest,
-} from '../_lib/supabaseAdmin.js';
-import { buildDailySummaryEmbed } from '../_lib/discordBuilder.js';
+  getCronSecret,
+} from '../_shared/supabaseAdmin.ts';
+import { buildDailySummaryEmbed } from '../_shared/discordBuilder.ts';
 
 const SUMMARY_TASK_SELECT = 'id,status,deadline_at,effective_amount,is_voided';
 const DISCORD_WEBHOOK_SELECT = 'id,name,webhook_url,events,is_active';
@@ -16,19 +18,7 @@ const OVERDUE_ELIGIBLE_STATUSES = new Set([
   'revision_requested',
 ]);
 
-function sendJson(res, statusCode, payload) {
-  if (typeof res.status === 'function' && typeof res.json === 'function') {
-    return res.status(statusCode).json(payload);
-  }
-  res.statusCode = statusCode;
-  if (typeof res.setHeader === 'function') {
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  }
-  res.end(JSON.stringify(payload));
-  return res;
-}
-
-export function aggregateDailySummaryStats(rows = [], nowDate = new Date()) {
+export function aggregateDailySummaryStats(rows: any[] = [], nowDate: Date = new Date()) {
   const nowMs = nowDate.getTime();
   let openCount = 0;
   let inProgressCount = 0;
@@ -70,34 +60,56 @@ export function aggregateDailySummaryStats(rows = [], nowDate = new Date()) {
   };
 }
 
-export function createDiscordSummaryHandler(deps = {}) {
+export function createDiscordSummaryHandler(deps: any = {}) {
   const getAdmin = deps.getAdmin || getSupabaseAdmin;
   const fetchImpl = deps.fetchImpl || fetch;
   const getAppUrl = deps.getAppUrl || getAppPublicUrl;
   const getNow = deps.now || (() => new Date());
 
-  return async function discordSummaryHandler(req, res) {
-    if (String(req?.method || '').toUpperCase() !== 'POST') {
-      if (typeof res?.setHeader === 'function') {
-        res.setHeader('Allow', 'POST');
-      }
-      return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+  return async function discordSummaryHandler(req: Request): Promise<Response> {
+    const method = String(req?.method || '').toUpperCase();
+    if (method === 'OPTIONS') {
+      return corsPreflightResponse();
+    }
+    if (method !== 'POST') {
+      return jsonResponse(
+        { ok: false, error: 'Method not allowed' },
+        405,
+        { Allow: 'POST, OPTIONS' }
+      );
     }
 
     const admin = getAdmin();
-    const auth = await verifyBearerRequest(req, admin);
-    if (!auth.ok) {
-      return sendJson(res, auth.status || 401, {
-        ok: false,
-        error: auth.error || 'Unauthorized',
-      });
-    }
+    const cronSecret = String(
+      deps.cronSecret !== undefined ? deps.cronSecret : getCronSecret() || ''
+    ).trim();
+    const requestCronSecret = String(req.headers.get('x-cron-secret') || '').trim();
 
-    if (!auth.isAdmin && !auth.canManageTasks) {
-      return sendJson(res, 403, {
-        ok: false,
-        error: 'Manager or Admin permission required',
-      });
+    let actorStaffId: string | null = null;
+    if (cronSecret && requestCronSecret === cronSecret) {
+      actorStaffId = null;
+    } else {
+      const auth = await verifyBearerRequest(req, admin);
+      if (!auth.ok) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: auth.error || 'Unauthorized',
+          },
+          auth.status || 401
+        );
+      }
+
+      if (!auth.isAdmin && !auth.canManageTasks) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'Manager or Admin permission required',
+          },
+          403
+        );
+      }
+      actorStaffId = auth.staff?.id || null;
     }
 
     const { data: taskRows, error: tasksError } = await admin
@@ -106,10 +118,13 @@ export function createDiscordSummaryHandler(deps = {}) {
       .eq('is_voided', false);
 
     if (tasksError) {
-      return sendJson(res, 500, {
-        ok: false,
-        error: 'Failed to load work assignment summary',
-      });
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'Failed to load work assignment summary',
+        },
+        500
+      );
     }
 
     const stats = aggregateDailySummaryStats(taskRows || [], getNow());
@@ -122,14 +137,17 @@ export function createDiscordSummaryHandler(deps = {}) {
       .eq('is_active', true);
 
     if (webhooksError) {
-      return sendJson(res, 500, {
-        ok: false,
-        error: 'Failed to load Discord webhooks',
-      });
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'Failed to load Discord webhooks',
+        },
+        500
+      );
     }
 
     const targets = (Array.isArray(webhooks) ? webhooks : []).filter(
-      (wh) => wh?.is_active && wh?.webhook_url && wh.events?.daily_summary === true
+      (wh: any) => wh?.is_active && wh?.webhook_url && wh.events?.daily_summary === true
     );
 
     let sentCount = 0;
@@ -155,7 +173,7 @@ export function createDiscordSummaryHandler(deps = {}) {
       try {
         await admin.from('notification_logs').insert({
           channel: 'discord',
-          recipient_staff_id: auth.staff.id,
+          recipient_staff_id: actorStaffId,
           event_type: 'daily_summary',
           status: ok ? 'sent' : 'failed',
           error_message: errMsg,
@@ -165,12 +183,18 @@ export function createDiscordSummaryHandler(deps = {}) {
       }
     }
 
-    return sendJson(res, 200, {
-      ok: true,
-      sentCount,
-      stats,
-    });
+    return jsonResponse(
+      {
+        ok: true,
+        sentCount,
+        stats,
+      },
+      200
+    );
   };
 }
 
-export default createDiscordSummaryHandler();
+const denoGlobal = (globalThis as any).Deno;
+if (denoGlobal && typeof denoGlobal.serve === 'function') {
+  denoGlobal.serve(createDiscordSummaryHandler());
+}

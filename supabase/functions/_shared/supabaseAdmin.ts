@@ -1,16 +1,24 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const DEFAULT_APP_PUBLIC_URL = 'https://flower2youlukyee.vercel.app';
 const STAFF_WITH_ROLE_SELECT =
   'id,username,full_name,nickname,role_id,is_active,is_banned_permanent,banned_until,roles(id,name,allowed_pages,can_manage_users,can_manage_tasks,can_manage_tutorials)';
 
-let cachedClient = null;
+let cachedClient: any = null;
 let cachedUrl = '';
 let cachedKey = '';
 
+function getEnv(name: string): string {
+  return (
+    (globalThis as any)?.Deno?.env?.get?.(name) ??
+    (globalThis as any)?.process?.env?.[name] ??
+    ''
+  );
+}
+
 export function getSupabaseAdmin() {
-  const url = String(process.env.SUPABASE_URL || '').trim();
-  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const url = String(getEnv('SUPABASE_URL') || '').trim();
+  const serviceRoleKey = String(getEnv('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
 
   if (!url || !serviceRoleKey) {
     throw new Error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variable');
@@ -32,14 +40,21 @@ export function getSupabaseAdmin() {
   return cachedClient;
 }
 
-export function getAppPublicUrl() {
-  const raw = String(process.env.APP_PUBLIC_URL || DEFAULT_APP_PUBLIC_URL).trim();
+export function getAppPublicUrl(): string {
+  const raw = String(getEnv('APP_PUBLIC_URL') || DEFAULT_APP_PUBLIC_URL).trim();
   const base = raw || DEFAULT_APP_PUBLIC_URL;
   return base.replace(/\/+$/, '');
 }
 
-export async function verifyBearerRequest(req, adminClient = null) {
-  const rawAuthHeader = req?.headers?.authorization ?? req?.headers?.Authorization ?? '';
+export function getCronSecret(): string {
+  return String(getEnv('CRON_SECRET') || '').trim();
+}
+
+export async function verifyBearerRequest(req: Request | any, adminClient: any = null) {
+  const rawAuthHeader =
+    typeof req?.headers?.get === 'function'
+      ? req.headers.get('authorization')
+      : (req?.headers?.authorization ?? req?.headers?.Authorization ?? '');
   const authHeader = Array.isArray(rawAuthHeader) ? rawAuthHeader[0] : rawAuthHeader;
 
   if (typeof authHeader !== 'string') {

@@ -1,6 +1,6 @@
 const DEFAULT_APP_URL = 'https://flower2youlukyee.vercel.app';
 
-export const DISCORD_EVENT_COLORS = {
+export const DISCORD_EVENT_COLORS: Record<string, number> = {
   created: 0x0EA5E9,
   new_open: 0x0EA5E9,
   new_assigned: 0x0EA5E9,
@@ -15,7 +15,7 @@ export const DISCORD_EVENT_COLORS = {
   quota_warning: 0xF59E0B,
 };
 
-const EVENT_TITLES = {
+const EVENT_TITLES: Record<string, string> = {
   created: '🆕 สร้างงานใหม่',
   new_open: '📢 เปิดงานว่างใหม่',
   new_assigned: '📌 มอบหมายงานใหม่',
@@ -28,24 +28,24 @@ const EVENT_TITLES = {
   paid: '🎉 โอนค่าตอบแทนเรียบร้อย',
 };
 
-function normalizeBaseUrl(appUrl) {
+function normalizeBaseUrl(appUrl?: string): string {
   const raw = String(appUrl || DEFAULT_APP_URL).trim();
   const base = raw || DEFAULT_APP_URL;
   return base.replace(/\/+$/, '');
 }
 
-function nonEmpty(value, fallback = '-') {
+function nonEmpty(value: unknown, fallback = '-'): string {
   const str = value == null ? '' : String(value).trim();
   return str || fallback;
 }
 
-function truncate(value, maxLen) {
+function truncate(value: unknown, maxLen: number): string {
   const str = nonEmpty(value, '-');
   if (str.length <= maxLen) return str;
   return `${str.slice(0, Math.max(1, maxLen - 1))}…`;
 }
 
-function formatNumber(value) {
+function formatNumber(value: unknown): string {
   const num = Number(value);
   if (!Number.isFinite(num)) return '0';
   const hasFraction = Math.abs(num % 1) > 1e-9;
@@ -55,7 +55,7 @@ function formatNumber(value) {
   });
 }
 
-function formatWage(task, { allowZero = false } = {}) {
+function formatWage(task: any, { allowZero = false }: { allowZero?: boolean } = {}): string {
   const raw = task?.total_amount ?? task?.effective_amount ?? task?.amount ?? 0;
   const amount = Number(raw);
   if (!Number.isFinite(amount) || (!allowZero && amount <= 0)) {
@@ -64,9 +64,9 @@ function formatWage(task, { allowZero = false } = {}) {
   return `฿${formatNumber(amount)}`;
 }
 
-function formatDeadline(deadlineAt) {
+function formatDeadline(deadlineAt: unknown): string {
   if (!deadlineAt) return 'ไม่ระบุกำหนดส่ง';
-  const date = new Date(deadlineAt);
+  const date = new Date(String(deadlineAt));
   if (Number.isNaN(date.getTime())) {
     return nonEmpty(deadlineAt, 'ไม่ระบุกำหนดส่ง');
   }
@@ -86,7 +86,7 @@ function formatDeadline(deadlineAt) {
   }
 }
 
-function getProjectLabel(task, payload) {
+function getProjectLabel(task: any, payload: any): string {
   const proj = payload?.project || task?.projects || task?.project || null;
   const code = nonEmpty(
     payload?.projectCode ?? task?.project_code ?? proj?.project_code ?? proj?.code ?? '',
@@ -110,7 +110,7 @@ function getProjectLabel(task, payload) {
   return 'ไม่ระบุโปรเจกต์';
 }
 
-function getPersonLabel(payload, task) {
+function getPersonLabel(payload: any, task: any): string {
   const actor = payload?.actor || payload?.staff || payload?.assignee || null;
   const candidate =
     payload?.actorName ??
@@ -124,7 +124,7 @@ function getPersonLabel(payload, task) {
   return String(candidate || '').trim();
 }
 
-export function buildTaskEventEmbed(eventType, payload = {}, appUrl) {
+export function buildTaskEventEmbed(eventType?: string, payload: any = {}, appUrl?: string) {
   const type = String(eventType || 'created').trim();
   const baseUrl = normalizeBaseUrl(appUrl);
   const task = payload?.task || payload || {};
@@ -222,7 +222,7 @@ export function buildTaskEventEmbed(eventType, payload = {}, appUrl) {
   };
 }
 
-export function buildQuotaWarningEmbed(bot = {}) {
+export function buildQuotaWarningEmbed(bot: any = {}) {
   const botName = nonEmpty(bot?.name, 'LINE Bot');
   const used = Math.max(0, Number(bot?.monthly_push_count ?? 0) || 0);
   const limit = Math.max(1, Number(bot?.monthly_push_limit ?? 300) || 300);
@@ -259,7 +259,7 @@ export function buildQuotaWarningEmbed(bot = {}) {
   };
 }
 
-export function buildDailySummaryEmbed(stats = {}, appUrl) {
+export function buildDailySummaryEmbed(stats: any = {}, appUrl?: string) {
   const baseUrl = normalizeBaseUrl(appUrl);
   const openCount = Number(stats?.openCount ?? 0) || 0;
   const inProgressCount = Number(stats?.inProgressCount ?? 0) || 0;

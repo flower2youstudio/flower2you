@@ -21,31 +21,43 @@ import {
   Hand,
   UserPlus,
   Ban,
-  Image as ImageIcon
+  Image as ImageIcon,
+  BookOpen,
+  Plus
 } from 'lucide-react';
 import ModalShell from '../common/ModalShell';
 import ConfirmDialog from '../common/ConfirmDialog';
 import DbCombobox from '../common/DbCombobox';
+import StatusDropdown from '../common/StatusDropdown';
 import ModernDateTimePicker from '../common/ModernDateTimePicker';
 import ImageViewer from '../common/ImageViewer';
 import { TutorialViewerContent } from '../tutorials/TutorialViewerModal';
 import { useModalCloseGuard } from '../../hooks/useModalCloseGuard';
 import {
+  WORK_STATUS_ORDER,
   WORK_STATUS_META,
   getDeadlineStatus,
   computeEffectiveAmount,
   resolveCurrentStaffId,
-  isSameStaffIdentity
+  isSameStaffIdentity,
+  resolveTaskCompensation,
+  isActiveAttendanceForDailyWage,
+  formatAttendanceMatchLabel,
+  isHeldForAssignTask,
+  getTaskStatusMeta
 } from '../../utils/workHubMath';
+import { loadAttendanceLocalFirst } from '../../services/attendanceService';
 import {
   loadWorkAssignmentDetail,
   markWorkAssignmentRead,
   claimWorkAssignment,
   transitionWorkAssignment,
-  updateWorkAssignment
+  updateWorkAssignment,
+  deleteWorkAssignment
 } from '../../services/workAssignmentService';
+import { loadTutorialsLocalFirst } from '../../services/tutorialService';
 import { uploadTutorialImageToDrive } from '../../utils/tutorialMedia';
-import { formatDate, processImageUrl } from '../../utils/formatters';
+import { formatDate, getNowDateString, processImageUrl } from '../../utils/formatters';
 import { sanitizeUserError } from '../../utils/sanitizeUserError';
 
 const LOG_ACTION_LABELS = {
@@ -72,7 +84,11 @@ const LOG_ACTION_LABELS = {
   cancel: 'ยกเลิกงาน',
   cancelled: 'ยกเลิกงาน',
   update: 'แก้ไขรายละเอียดงาน',
-  updated: 'แก้ไขรายละเอียดงาน'
+  updated: 'แก้ไขรายละเอียดงาน',
+  update_tutorial: 'แก้ไขตัวอย่างสอนทำ',
+  update_media: 'แก้ไขรูปภาพย่อย',
+  status_changed: 'เปลี่ยนสถานะงาน',
+  auto_daily_wage: 'จับคู่ค่าตอบแทนรายวันอัตโนมัติ'
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -137,6 +153,30 @@ function getSourceLabel(source) {
   return 'ระบบ';
 }
 
+function findAutoMatchAttendance(records, staffId, assignedDate) {
+  const cleanStaffId = String(staffId || '').trim();
+  if (!cleanStaffId || !Array.isArray(records) || records.length === 0) return null;
+  const activeRows = records.filter(
+    (r) =>
+      r &&
+      String(r.staff_id || '').trim() === cleanStaffId &&
+      isActiveAttendanceForDailyWage(r)
+  );
+  if (activeRows.length === 0) return null;
+  const cleanAssigned = String(assignedDate || '').slice(0, 10);
+  if (cleanAssigned) {
+    const byAssigned = activeRows.find(
+      (r) => String(r.work_date || '').slice(0, 10) === cleanAssigned
+    );
+    if (byAssigned) return byAssigned;
+  }
+  const todayStr = getNowDateString();
+  const byToday = activeRows.find(
+    (r) => String(r.work_date || '').slice(0, 10) === todayStr
+  );
+  return byToday || null;
+}
+
 function TaskDetailModalBody({
   isOpen,
   onClose,
@@ -145,6 +185,8 @@ function TaskDetailModalBody({
   userProfile = null,
   rolePermissions = {},
   staffList = [],
+  tutorials = [],
+  attendanceRecords = [],
   driveFolderId = '',
   slipsDriveFolderId = '',
   driveUploadUrl = '',
@@ -161,6 +203,44 @@ function TaskDetailModalBody({
   const currentStaffId = useMemo(
     () => resolveCurrentStaffId(userProfile, staffList),
     [userProfile, staffList]
+  );
+  const actorName = String(userProfile?.name || userProfile?.full_name || '').trim();
+
+  const staffById = useMemo(() => {
+    const map = {};
+    (Array.isArray(staffList) ? staffList : []).forEach((s) => {
+      if (!s) return;
+      if (s.id) map[String(s.id)] = s;
+      if (s.staff_code) map[String(s.staff_code)] = s;
+    });
+    return map;
+  }, [staffList]);
+
+  const staffNameById = useMemo(() => {
+    const map = {};
+    (Array.isArray(staffList) ? staffList : []).forEach((s) => {
+      if (!s) return;
+      const name = getStaffDisplayName(s);
+      if (!name) return;
+      if (s.id) map[String(s.id)] = name;
+      if (s.staff_code) map[String(s.staff_code)] = name;
+    });
+    return map;
+  }, [staffList]);
+
+  const statusDropdownOptions = useMemo(
+    () =>
+      WORK_STATUS_ORDER.map((code) => {
+        const meta = WORK_STATUS_META[code];
+        if (!meta) return null;
+        return {
+          value: code,
+          label: meta.label,
+          color: meta.badgeClass,
+          dotColor: meta.dotClass
+        };
+      }).filter(Boolean),
+    []
   );
 
   const [detail, setDetail] = useState(initialTask || null);
@@ -193,14 +273,50 @@ function TaskDetailModalBody({
 
   // Inline edit (manager)
   const [isEditingTerms, setIsEditingTerms] = useState(false);
+  const [editTitle, setEditTitle] = useState(initialTask?.title || '');
+  const [editStatus, setEditStatus] = useState(initialTask?.status || 'open');
+  const [editAssigneeId, setEditAssigneeId] = useState(
+    initialTask?.assignee_staff_id ? String(initialTask.assignee_staff_id) : ''
+  );
+  const [editAssigneeSearch, setEditAssigneeSearch] = useState(() => {
+    const id = initialTask?.assignee_staff_id ? String(initialTask.assignee_staff_id) : '';
+    if (!id) return '';
+    return initialTask?.assignee_name || staffNameById[id] || '';
+  });
+  const [editHoldForAssign, setEditHoldForAssign] = useState(() =>
+    isHeldForAssignTask(initialTask)
+  );
+  const [editAssignedDate, setEditAssignedDate] = useState(
+    initialTask?.assigned_date ? String(initialTask.assigned_date).slice(0, 10) : ''
+  );
   const [editQty, setEditQty] = useState(String(initialTask?.quantity ?? 1));
+  const [editUnitLabel, setEditUnitLabel] = useState(initialTask?.unit_label || 'ชิ้น');
   const [editRate, setEditRate] = useState(String(initialTask?.unit_rate ?? 0));
+  const [editCompensationType, setEditCompensationType] = useState(
+    initialTask?.compensation_type === 'daily_wage' ? 'daily_wage' : 'piece_rate'
+  );
+  const [editAttendanceId, setEditAttendanceId] = useState(
+    initialTask?.attendance_id ? String(initialTask.attendance_id) : ''
+  );
+  const [editAttendanceDate, setEditAttendanceDate] = useState(
+    initialTask?.attendance_date ? String(initialTask.attendance_date).slice(0, 10) : ''
+  );
   const [editDeadline, setEditDeadline] = useState(
     toLocalDateTimeInput(initialTask?.deadline_at)
   );
+  const [editDescription, setEditDescription] = useState(initialTask?.description || '');
 
-  // Cancel confirm dialog
+  // Cancel & delete confirm dialogs
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  // Tutorial picker & task sub-images
+  const [localTutorials, setLocalTutorials] = useState([]);
+  const [localAttendance, setLocalAttendance] = useState([]);
+  const [showTutorialPicker, setShowTutorialPicker] = useState(false);
+  const [tutorialSearch, setTutorialSearch] = useState('');
+  const [isSavingTutorial, setIsSavingTutorial] = useState(false);
+  const [isUploadingSubImages, setIsUploadingSubImages] = useState(false);
 
   // Image viewer state
   const [viewerState, setViewerState] = useState(null);
@@ -208,16 +324,22 @@ function TaskDetailModalBody({
   const submitFileRef = useRef(null);
   const revisionFileRef = useRef(null);
   const slipFileRef = useRef(null);
+  const subImageFileRef = useRef(null);
   const fetchReqRef = useRef(0);
   const isFetchingRef = useRef(false);
   const pendingRefetchRef = useRef(false);
   const isMountedRef = useRef(true);
   const isEditingTermsRef = useRef(false);
   const hasDetailRef = useRef(Boolean(initialTask));
+  const staffNameByIdRef = useRef(staffNameById);
 
   useEffect(() => {
     isEditingTermsRef.current = isEditingTerms;
   }, [isEditingTerms]);
+
+  useEffect(() => {
+    staffNameByIdRef.current = staffNameById;
+  }, [staffNameById]);
 
   useEffect(() => {
     hasDetailRef.current = Boolean(detail || initialTask);
@@ -230,22 +352,154 @@ function TaskDetailModalBody({
     };
   }, []);
 
-  const notify = useCallback(
-    (message, type = 'info') => {
-      onToast?.(message, type);
-    },
-    [onToast]
-  );
+  const onToastRef = useRef(onToast);
 
-  const staffById = useMemo(() => {
-    const map = {};
-    (Array.isArray(staffList) ? staffList : []).forEach((s) => {
-      if (!s) return;
-      if (s.id) map[String(s.id)] = s;
-      if (s.staff_code) map[String(s.staff_code)] = s;
+  useEffect(() => {
+    onToastRef.current = onToast;
+  }, [onToast]);
+
+  const notify = useCallback((message, type = 'info') => {
+    onToastRef.current?.(message, type);
+  }, []);
+
+  const hasPropTutorials = Array.isArray(tutorials) && tutorials.length > 0;
+  const hasPropAttendance = Array.isArray(attendanceRecords) && attendanceRecords.length > 0;
+
+  useEffect(() => {
+    if (!isOpen || !isManager || hasPropTutorials) return undefined;
+    let active = true;
+    loadTutorialsLocalFirst((list) => {
+      if (active && Array.isArray(list)) {
+        setLocalTutorials(list);
+      }
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isManager, hasPropTutorials]);
+
+  useEffect(() => {
+    if (!isOpen || hasPropAttendance) return undefined;
+    let active = true;
+    const refreshAttendance = (force = false) => {
+      loadAttendanceLocalFirst(
+        (rows) => {
+          if (active && Array.isArray(rows)) {
+            setLocalAttendance(rows);
+          }
+        },
+        { force }
+      ).catch(() => {});
+    };
+    refreshAttendance(false);
+    if (typeof window === 'undefined') {
+      return () => {
+        active = false;
+      };
+    }
+    const handleAttendanceUpdated = () => refreshAttendance(true);
+    window.addEventListener('f2u_attendance_updated', handleAttendanceUpdated);
+    window.addEventListener('f2u_helper_payroll_updated', handleAttendanceUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('f2u_attendance_updated', handleAttendanceUpdated);
+      window.removeEventListener('f2u_helper_payroll_updated', handleAttendanceUpdated);
+    };
+  }, [isOpen, hasPropAttendance]);
+
+  const effectiveTutorials = hasPropTutorials ? tutorials : localTutorials;
+  const effectiveAttendance = useMemo(
+    () => (hasPropAttendance ? attendanceRecords : localAttendance),
+    [hasPropAttendance, attendanceRecords, localAttendance]
+  );
+  const effectiveAttendanceRef = useRef(effectiveAttendance);
+
+  useEffect(() => {
+    effectiveAttendanceRef.current = effectiveAttendance;
+  }, [effectiveAttendance]);
+
+  const editAttendanceOptions = useMemo(() => {
+    const base = [
+      {
+        value: '',
+        label: 'ไม่ระบุวันเข้างาน (เหมารายวันทั่วไป)',
+        color: 'bg-slate-100 text-slate-700 border-slate-200',
+        dotColor: 'bg-slate-400',
+        workDate: ''
+      }
+    ];
+    const targetStaffId = String(editAssigneeId || '').trim();
+    if (!targetStaffId) return base;
+    const matching = (Array.isArray(effectiveAttendance) ? effectiveAttendance : [])
+      .filter(
+        (r) =>
+          r &&
+          String(r.staff_id || '').trim() === targetStaffId &&
+          isActiveAttendanceForDailyWage(r)
+      )
+      .sort((a, b) => String(b?.work_date || '').localeCompare(String(a?.work_date || '')));
+    const seenIds = new Set();
+    matching.forEach((r) => {
+      const idStr = String(r.id || '').trim();
+      if (!idStr || seenIds.has(idStr)) return;
+      seenIds.add(idStr);
+      base.push({
+        value: idStr,
+        label: formatAttendanceMatchLabel(r),
+        color: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        dotColor: r.status === 'pending' ? 'bg-amber-500' : 'bg-emerald-500',
+        workDate: String(r.work_date || '').slice(0, 10)
+      });
     });
+    const currentAttId = String(editAttendanceId || '').trim();
+    if (currentAttId && !seenIds.has(currentAttId)) {
+      const existingAtt = (Array.isArray(effectiveAttendance) ? effectiveAttendance : []).find(
+        (r) => r && String(r.id || '').trim() === currentAttId
+      );
+      base.push({
+        value: currentAttId,
+        label: formatAttendanceMatchLabel(existingAtt, editAttendanceDate),
+        color: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        dotColor: 'bg-indigo-500',
+        workDate: String(existingAtt?.work_date || editAttendanceDate || '').slice(0, 10)
+      });
+    }
+    return base;
+  }, [effectiveAttendance, editAssigneeId, editAttendanceId, editAttendanceDate]);
+
+  const tutorialTitleById = useMemo(() => {
+    const map = {};
+    (Array.isArray(effectiveTutorials) ? effectiveTutorials : []).forEach((t) => {
+      if (t?.id && t?.title) {
+        map[String(t.id)] = t.title;
+      }
+    });
+    if (tutorial?.id && tutorial?.title) {
+      map[String(tutorial.id)] = tutorial.title;
+    }
     return map;
-  }, [staffList]);
+  }, [effectiveTutorials, tutorial]);
+
+  const tutorialOptions = useMemo(() => {
+    return (Array.isArray(effectiveTutorials) ? effectiveTutorials : [])
+      .filter((t) => t && t.is_active !== false && t.id)
+      .map((t) => ({
+        id: String(t.id),
+        value: String(t.id),
+        label: t.title || 'ไม่มีชื่อ',
+        badge: t.code || t.category || '',
+        sublabel: [
+          t.category && t.code ? t.category : '',
+          Number(t.default_unit_rate || 0) > 0
+            ? `${formatMoneyTHB(t.default_unit_rate)}/${t.unit_label || 'ชิ้น'}`
+            : ''
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        keywords: `${t.title || ''} ${t.code || ''} ${t.category || ''} ${t.description || ''}`,
+        raw: t
+      }));
+  }, [effectiveTutorials]);
 
   const staffComboboxOptions = useMemo(() => {
     return (Array.isArray(staffList) ? staffList : [])
@@ -300,9 +554,38 @@ function TaskDetailModalBody({
             ...res.assignment
           }));
           if (!isEditingTermsRef.current) {
-            setEditQty(String(res.assignment.quantity ?? 1));
-            setEditRate(String(res.assignment.unit_rate ?? 0));
-            setEditDeadline(toLocalDateTimeInput(res.assignment.deadline_at));
+            const row = res.assignment;
+            const nextAssigneeId = row.assignee_staff_id ? String(row.assignee_staff_id) : '';
+            const rowComp = resolveTaskCompensation(row, effectiveAttendanceRef.current);
+            const rowIsDaily = row.compensation_type === 'daily_wage' || rowComp.isDailyWage;
+            setEditTitle(row.title || '');
+            setEditStatus(row.status || 'open');
+            setEditAssigneeId(nextAssigneeId);
+            setEditAssigneeSearch(
+              nextAssigneeId
+                ? row.assignee_name || staffNameByIdRef.current[nextAssigneeId] || ''
+                : ''
+            );
+            setEditHoldForAssign(isHeldForAssignTask(row));
+            setEditAssignedDate(row.assigned_date ? String(row.assigned_date).slice(0, 10) : '');
+            setEditQty(String(row.quantity ?? 1));
+            setEditUnitLabel(row.unit_label || 'ชิ้น');
+            setEditRate(rowIsDaily ? '0' : String(row.unit_rate ?? 0));
+            setEditCompensationType(rowIsDaily ? 'daily_wage' : 'piece_rate');
+            setEditAttendanceId(
+              row.attendance_id
+                ? String(row.attendance_id)
+                : rowComp.matchedAttendance?.id
+                  ? String(rowComp.matchedAttendance.id)
+                  : ''
+            );
+            setEditAttendanceDate(
+              row.attendance_date
+                ? String(row.attendance_date).slice(0, 10)
+                : rowComp.attendanceDate || ''
+            );
+            setEditDeadline(toLocalDateTimeInput(row.deadline_at));
+            setEditDescription(row.description || '');
           }
           setLoadError('');
         } else if (!hasDetailRef.current) {
@@ -350,6 +633,7 @@ function TaskDetailModalBody({
   useEffect(() => {
     if (!isOpen || !isValidTaskId || typeof window === 'undefined') return undefined;
     const handleWorkHubUpdated = (e) => {
+      if (e?.detail?.action === 'read') return;
       const updatedId = e?.detail?.id;
       if (!updatedId || String(updatedId) === cleanTaskId) {
         fetchDetail({ silent: true });
@@ -378,12 +662,19 @@ function TaskDetailModalBody({
     onClose,
     shouldConfirm: hasUnsavedDraft,
     dirty: hasUnsavedDraft,
-    disabled: Boolean(busyAction) || isUploadingSubmission || isUploadingRevision || isUploadingSlip
+    disabled:
+      Boolean(busyAction) ||
+      isUploadingSubmission ||
+      isUploadingRevision ||
+      isUploadingSlip ||
+      isUploadingSubImages ||
+      isSavingTutorial
   });
 
   const task = detail || initialTask;
   const status = task?.status || 'open';
-  const statusMeta = WORK_STATUS_META[status] || WORK_STATUS_META.open;
+  const statusMeta = getTaskStatusMeta(task);
+  const isHeldDraft = isHeldForAssignTask(task);
   const deadlineInfo = getDeadlineStatus(task?.deadline_at);
   const isFinalStatus = status === 'paid' || status === 'cancelled';
   const isUrgentDeadline =
@@ -402,9 +693,11 @@ function TaskDetailModalBody({
   const qty = Number(task?.quantity || 1);
   const rate = Number(task?.unit_rate || 0);
   const unitLabel = task?.unit_label || 'ชิ้น';
-  const rawTotal = Number(task?.total_amount ?? qty * rate);
   const effectiveAmount = computeEffectiveAmount(task);
-  const isPendingRate = status !== 'rejected' && status !== 'cancelled' && rawTotal === 0 && rate === 0;
+  const comp = useMemo(
+    () => resolveTaskCompensation(task, effectiveAttendance),
+    [task, effectiveAttendance]
+  );
 
   const existingSubmissionImages = Array.isArray(task?.submission_images)
     ? task.submission_images.filter(Boolean)
@@ -412,6 +705,61 @@ function TaskDetailModalBody({
   const existingRevisionImages = Array.isArray(task?.revision_images)
     ? task.revision_images.filter(Boolean)
     : [];
+
+  const subImages = useMemo(() => {
+    const tutorialMedia = Array.isArray(tutorial?.media_items) ? tutorial.media_items : [];
+    const taskMedia = Array.isArray(task?.media_snapshot) ? task.media_snapshot : [];
+    const tutorialImageUrls = new Set(
+      tutorialMedia
+        .filter((m) => m?.type === 'image' && m?.url)
+        .map((m) => String(m.url).trim())
+    );
+
+    const seen = new Set();
+    const result = [];
+
+    for (const item of taskMedia) {
+      if (!item || item.type !== 'image' || !item.url) continue;
+      const key = String(item.url).trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        url: item.url,
+        title: item.title || '',
+        removable: !tutorialImageUrls.has(key)
+      });
+    }
+
+    for (const item of tutorialMedia) {
+      if (!item || item.type !== 'image' || !item.url) continue;
+      const key = String(item.url).trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        url: item.url,
+        title: item.title || '',
+        removable: false
+      });
+    }
+
+    return result;
+  }, [task?.media_snapshot, tutorial?.media_items]);
+
+  const tutorialForViewer = useMemo(() => {
+    if (!tutorial) return null;
+    return {
+      ...tutorial,
+      media_items: (Array.isArray(tutorial.media_items) ? tutorial.media_items : []).filter(
+        (m) => m?.type !== 'image'
+      )
+    };
+  }, [tutorial]);
+
+  const nonImageFallbackMedia = useMemo(() => {
+    return (Array.isArray(task?.media_snapshot) ? task.media_snapshot : []).filter(
+      (m) => m?.type !== 'image'
+    );
+  }, [task?.media_snapshot]);
 
   const sortedLogs = useMemo(() => {
     return [...(Array.isArray(logs) ? logs : [])].sort((a, b) =>
@@ -535,6 +883,9 @@ function TaskDetailModalBody({
       notify(successMessage || 'อัปเดตสถานะงานเรียบร้อยแล้ว', 'success');
       await refreshAfterMutation();
     } catch (err) {
+      if (action === 'cancel') {
+        setShowCancelConfirm(false);
+      }
       notify(sanitizeUserError(err, 'ไม่สามารถอัปเดตสถานะงานได้ กรุณาลองใหม่'), 'error');
     } finally {
       setBusyAction('');
@@ -543,24 +894,55 @@ function TaskDetailModalBody({
 
   const handleSaveInlineTerms = async () => {
     if (!task?.id) return;
+    const cleanTitle = editTitle.trim();
+    if (!cleanTitle) {
+      notify('กรุณาระบุชื่องาน', 'warning');
+      return;
+    }
+    const isDaily = editCompensationType === 'daily_wage';
     const qtyNum = Number(editQty);
     const rateNum = Number(editRate);
     if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
       notify('จำนวนชิ้นงานต้องมากกว่า 0', 'warning');
       return;
     }
-    if (!Number.isFinite(rateNum) || rateNum < 0) {
+    if (!isDaily && (!Number.isFinite(rateNum) || rateNum < 0)) {
       notify('ค่าตอบแทนต่อหน่วยต้องไม่ติดลบ', 'warning');
       return;
     }
 
+    const finalRate = isDaily ? 0 : rateNum;
+    const isHold = Boolean(editHoldForAssign && !editAssigneeId);
+    const isClearedAssignee = isHold || editStatus === 'open';
+
     setBusyAction('edit_terms');
     try {
-      await updateWorkAssignment(task.id, {
-        quantity: qtyNum,
-        unit_rate: rateNum,
-        deadline_at: toIsoOrNull(editDeadline)
-      });
+      await updateWorkAssignment(
+        task.id,
+        {
+          title: cleanTitle,
+          status: isHold ? 'assigned' : editStatus,
+          assignee_staff_id: isClearedAssignee ? null : editAssigneeId || null,
+          hold_for_assign: isHold,
+          assigned_date: editAssignedDate ? editAssignedDate.slice(0, 10) : task.assigned_date,
+          deadline_at: toIsoOrNull(editDeadline),
+          quantity: qtyNum,
+          unit_label: editUnitLabel.trim() || 'ชิ้น',
+          unit_rate: finalRate,
+          compensation_type: isDaily ? 'daily_wage' : 'piece_rate',
+          attendance_id: isDaily && !isClearedAssignee ? editAttendanceId || null : null,
+          attendance_date: isDaily && !isClearedAssignee ? editAttendanceDate || null : null,
+          description: editDescription
+        },
+        {
+          actorStaffId: currentStaffId || undefined,
+          actorName,
+          prevRow: task,
+          staffNameById,
+          tutorialTitleById,
+          action: 'update'
+        }
+      );
       setIsEditingTerms(false);
       notify('บันทึกการแก้ไขข้อมูลงานแล้ว', 'success');
       await refreshAfterMutation();
@@ -571,8 +953,187 @@ function TaskDetailModalBody({
     }
   };
 
+  const handleSelectTutorial = async (opt) => {
+    const t = opt?.raw;
+    if (!t || !task?.id) return;
+    setIsSavingTutorial(true);
+    try {
+      const prevTutorialUrls = new Set(
+        (Array.isArray(tutorial?.media_items) ? tutorial.media_items : [])
+          .map((m) => String(m?.url || '').trim())
+          .filter(Boolean)
+      );
+      const existingCustomImages = (Array.isArray(task.media_snapshot) ? task.media_snapshot : [])
+        .filter(
+          (m) =>
+            m &&
+            m.type === 'image' &&
+            m.url &&
+            !prevTutorialUrls.has(String(m.url).trim())
+        );
+      const nextTutorialMedia = Array.isArray(t.media_items)
+        ? t.media_items.filter((m) => m && m.url)
+        : [];
+
+      const seenUrls = new Set();
+      const mergedMedia = [];
+      for (const item of [...existingCustomImages, ...nextTutorialMedia]) {
+        const key = String(item.url).trim();
+        if (!key || seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        mergedMedia.push(item);
+      }
+
+      const nextSteps = Array.isArray(t.steps) ? t.steps : [];
+      const updated = await updateWorkAssignment(
+        task.id,
+        {
+          tutorial_id: String(t.id),
+          steps_snapshot: nextSteps,
+          media_snapshot: mergedMedia
+        },
+        {
+          actorStaffId: currentStaffId || undefined,
+          actorName,
+          prevRow: task,
+          tutorialTitleById,
+          action: 'update_tutorial',
+          note: `เชื่อมตัวอย่างสอนทำ: ${t.title || ''}`
+        }
+      );
+
+      setTutorial(t);
+      setDetail((prev) => ({
+        ...(prev || {}),
+        ...(updated || {}),
+        tutorial_id: String(t.id),
+        steps_snapshot: nextSteps,
+        media_snapshot: mergedMedia
+      }));
+      setShowTutorialPicker(false);
+      setTutorialSearch('');
+      notify('เชื่อมตัวอย่างสอนทำเรียบร้อยแล้ว', 'success');
+      await refreshAfterMutation();
+    } catch (err) {
+      notify(sanitizeUserError(err, 'ไม่สามารถเชื่อมตัวอย่างสอนทำได้ กรุณาลองใหม่'), 'error');
+    } finally {
+      setIsSavingTutorial(false);
+    }
+  };
+
+  const handleUploadSubImages = async (files) => {
+    const fileList = Array.from(files || []).filter(Boolean);
+    if (fileList.length === 0 || !task?.id) return;
+    setIsUploadingSubImages(true);
+    try {
+      const uploadedItems = [];
+      for (const file of fileList) {
+        const res = await uploadTutorialImageToDrive(
+          file,
+          driveFolderId || slipsDriveFolderId,
+          effectiveUploadUrl,
+          'TASK',
+          {
+            entityId: task?.task_code || task?.id || 'TASK',
+            part: 'ref',
+            itemId: makeShortUploadId()
+          }
+        );
+        if (res?.url) {
+          uploadedItems.push({
+            id: makeShortUploadId(),
+            type: 'image',
+            url: res.url,
+            title: ''
+          });
+        }
+      }
+      if (uploadedItems.length === 0) return;
+
+      const currentMedia = Array.isArray(task.media_snapshot) ? task.media_snapshot : [];
+      const nextMedia = [...currentMedia, ...uploadedItems];
+      const updated = await updateWorkAssignment(
+        task.id,
+        {
+          media_snapshot: nextMedia
+        },
+        {
+          actorStaffId: currentStaffId || undefined,
+          actorName,
+          prevRow: task,
+          action: 'update_media',
+          note: `เพิ่มรูปภาพย่อย ${uploadedItems.length} รูป`
+        }
+      );
+      setDetail((prev) => ({
+        ...(prev || {}),
+        ...(updated || {}),
+        media_snapshot: nextMedia
+      }));
+      notify('เพิ่มรูปภาพย่อยเรียบร้อยแล้ว', 'success');
+      await refreshAfterMutation();
+    } catch (err) {
+      notify(sanitizeUserError(err, 'อัปโหลดรูปภาพย่อยไม่สำเร็จ กรุณาลองใหม่'), 'error');
+    } finally {
+      setIsUploadingSubImages(false);
+    }
+  };
+
+  const handleRemoveSubImage = async (targetUrl) => {
+    if (!task?.id || !targetUrl) return;
+    setBusyAction('remove_sub_image');
+    try {
+      const currentMedia = Array.isArray(task.media_snapshot) ? task.media_snapshot : [];
+      const targetKey = String(targetUrl).trim();
+      const nextMedia = currentMedia.filter(
+        (item) => String(item?.url || '').trim() !== targetKey
+      );
+      const updated = await updateWorkAssignment(
+        task.id,
+        {
+          media_snapshot: nextMedia
+        },
+        {
+          actorStaffId: currentStaffId || undefined,
+          actorName,
+          prevRow: task,
+          action: 'update_media',
+          note: 'ลบรูปภาพย่อย 1 รูป'
+        }
+      );
+      setDetail((prev) => ({
+        ...(prev || {}),
+        ...(updated || {}),
+        media_snapshot: nextMedia
+      }));
+      notify('ลบรูปภาพย่อยแล้ว', 'success');
+      await refreshAfterMutation();
+    } catch (err) {
+      notify(sanitizeUserError(err, 'ไม่สามารถลบรูปภาพย่อยได้ กรุณาลองใหม่'), 'error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!task?.id) return;
+    setBusyAction('delete');
+    try {
+      await deleteWorkAssignment(task.id);
+      setShowDeleteConfirm(false);
+      notify('ลบรายการงานเรียบร้อยแล้ว', 'success');
+      onChanged?.();
+      onClose?.();
+    } catch (err) {
+      setShowDeleteConfirm(false);
+      notify(sanitizeUserError(err, 'ไม่สามารถลบรายการงานได้ กรุณาลองใหม่'), 'error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   const canWorkerAct = !isManager || isOwner;
-  const showOpenClaim = status === 'open' && (!isManager || !task?.assignee_staff_id);
+  const showOpenClaim = status === 'open' && !isHeldDraft && (!isManager || !task?.assignee_staff_id);
   const showAssignedOwnerActions = status === 'assigned' && isOwner && canWorkerAct;
   const showSubmitReviewActions =
     (status === 'in_progress' || status === 'revision_requested') && isOwner && canWorkerAct;
@@ -581,7 +1142,10 @@ function TaskDetailModalBody({
   const showManagerReassignActions =
     isManager && (status === 'rejected' || status === 'assigned' || status === 'in_progress');
   const showManagerPayoutActions = isManager && status === 'waiting_payout';
-  const canManagerEditTerms = isManager && !isFinalStatus;
+  const canManagerEditTerms = isManager;
+  const canManagerCancel =
+    isManager && !isFinalStatus && task?.payout_status !== 'paid' && !task?.settlement_id;
+  const canManagerDelete = isManager;
 
   const projectDisplay = task?.project_id
     ? task?.project_name
@@ -628,19 +1192,30 @@ function TaskDetailModalBody({
         }
         footer={
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            {canManagerEditTerms ? (
-              <button
-                type="button"
-                disabled={Boolean(busyAction)}
-                onClick={() => setShowCancelConfirm(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Ban className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>ยกเลิกงาน</span>
-              </button>
-            ) : (
-              <div />
-            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              {canManagerCancel && (
+                <button
+                  type="button"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => setShowCancelConfirm(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>ยกเลิกงาน</span>
+                </button>
+              )}
+              {canManagerDelete && (
+                <button
+                  type="button"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>ลบงาน</span>
+                </button>
+              )}
+            </div>
 
             <div className="flex items-center gap-2">
               {isManager && task?.project_id && typeof onOpenProject === 'function' && (
@@ -703,7 +1278,7 @@ function TaskDetailModalBody({
             </div>
           </div>
         ) : task ? (
-          <div className="space-y-5">
+          <div className="space-y-5 min-h-[380px]">
             {/* Summary Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {/* Assignee */}
@@ -715,6 +1290,11 @@ function TaskDetailModalBody({
                   <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-800">
                     <User className="w-4 h-4 text-indigo-500 shrink-0" aria-hidden="true" />
                     <span className="truncate">{assigneeLabel || 'พนักงาน'}</span>
+                  </div>
+                ) : isHeldDraft ? (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300">
+                    <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                    <span>รอจ่ายงาน (ซ่อนจากพนักงาน)</span>
                   </div>
                 ) : (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800">
@@ -758,18 +1338,63 @@ function TaskDetailModalBody({
               </div>
 
               {/* Wage Summary (Worker-safe: ONLY task rate & total) */}
-              <div className="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200/70">
+              <div
+                className={`p-3 rounded-2xl border ${
+                  comp.isDailyWage
+                    ? 'bg-indigo-50/60 border-indigo-200/70'
+                    : 'bg-emerald-50/60 border-emerald-200/70'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className="text-[11px] font-bold text-emerald-800">
+                  <span
+                    className={`text-[11px] font-bold ${
+                      comp.isDailyWage ? 'text-indigo-800' : 'text-emerald-800'
+                    }`}
+                  >
                     จำนวนและค่าตอบแทน
                   </span>
                   {canManagerEditTerms && !isEditingTerms && (
                     <button
                       type="button"
                       onClick={() => {
+                        const nextAssigneeId = task.assignee_staff_id
+                          ? String(task.assignee_staff_id)
+                          : '';
+                        const nextIsDaily =
+                          task.compensation_type === 'daily_wage' || comp.isDailyWage;
+                        setEditTitle(task.title || '');
+                        setEditStatus(task.status || 'open');
+                        setEditAssigneeId(nextAssigneeId);
+                        setEditAssigneeSearch(
+                          nextAssigneeId
+                            ? task.assignee_name ||
+                                staffNameById[nextAssigneeId] ||
+                                assigneeLabel ||
+                                ''
+                            : ''
+                        );
+                        setEditHoldForAssign(isHeldForAssignTask(task));
+                        setEditAssignedDate(
+                          task.assigned_date ? String(task.assigned_date).slice(0, 10) : ''
+                        );
                         setEditQty(String(task.quantity ?? 1));
-                        setEditRate(String(task.unit_rate ?? 0));
+                        setEditUnitLabel(task.unit_label || 'ชิ้น');
+                        setEditRate(nextIsDaily ? '0' : String(task.unit_rate ?? 0));
+                        setEditCompensationType(nextIsDaily ? 'daily_wage' : 'piece_rate');
+                        setEditAttendanceId(
+                          task.attendance_id
+                            ? String(task.attendance_id)
+                            : comp.matchedAttendance?.id
+                              ? String(comp.matchedAttendance.id)
+                              : ''
+                        );
+                        setEditAttendanceDate(
+                          task.attendance_date
+                            ? String(task.attendance_date).slice(0, 10)
+                            : comp.attendanceDate || ''
+                        );
                         setEditDeadline(toLocalDateTimeInput(task.deadline_at));
+                        setEditDescription(task.description || '');
                         setIsEditingTerms(true);
                       }}
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
@@ -780,7 +1405,28 @@ function TaskDetailModalBody({
                   )}
                 </div>
 
-                {isPendingRate ? (
+                {comp.isDailyWage ? (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                        ค่าตอบแทนรายวัน
+                      </span>
+                      {comp.isAutoMatched && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-white/80 text-indigo-700 border border-indigo-200/80">
+                          อัตโนมัติ
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-semibold text-indigo-700">
+                      {comp.attendanceLabel
+                        ? `เข้างาน ${comp.attendanceLabel}`
+                        : 'ยังไม่ผูกวันเข้างาน'}
+                    </p>
+                    <p className="text-[11px] font-semibold text-slate-600 tabular-nums">
+                      จำนวน {qty.toLocaleString('th-TH')} {unitLabel}
+                    </p>
+                  </div>
+                ) : comp.isPendingRate ? (
                   <div>
                     <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-extrabold bg-amber-100 text-amber-900">
                       รอแจ้งค่าตอบแทน
@@ -818,12 +1464,12 @@ function TaskDetailModalBody({
               </div>
             )}
 
-            {/* Manager Inline Edit Panel (Rate / Qty / Deadline) */}
+            {/* Manager Inline Edit Panel (Full Fields) */}
             {canManagerEditTerms && isEditingTerms && (
               <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-extrabold text-indigo-900">
-                    แก้ไขจำนวน ค่าตอบแทน และกำหนดส่ง
+                    แก้ไขรายละเอียดงานทั้งหมด
                   </h4>
                   <button
                     type="button"
@@ -833,31 +1479,139 @@ function TaskDetailModalBody({
                     ยกเลิก
                   </button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+
+                {/* Row 1: Title & Status */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      จำนวน ({unitLabel})
+                      ชื่องาน
                     </label>
                     <input
-                      type="number"
-                      min="1"
-                      step="any"
-                      value={editQty}
-                      onChange={(e) => setEditQty(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      placeholder="ระบุชื่องาน"
+                      className="w-full h-10 px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      ค่าตอบแทน / {unitLabel} (฿)
+                      สถานะงาน
                     </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={editRate}
-                      onChange={(e) => setEditRate(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    <StatusDropdown
+                      value={editStatus}
+                      options={statusDropdownOptions}
+                      size="sm"
+                      ariaLabel="สถานะงาน"
+                      onChange={(val) => {
+                        setEditStatus(val);
+                        if (val === 'open') {
+                          setEditAssigneeId('');
+                          setEditAssigneeSearch('');
+                          setEditAttendanceId('');
+                          setEditAttendanceDate('');
+                          setEditHoldForAssign(false);
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Row 2: Assignee, Assigned Date & Deadline */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="block text-xs font-bold text-slate-700">
+                        ผู้รับผิดชอบ
+                      </label>
+                      {!editAssigneeId &&
+                        (editHoldForAssign ? (
+                          <span className="text-[10px] font-bold text-slate-600">
+                            รอจ่ายงาน (ซ่อนจากพนักงาน)
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-sky-700">
+                            งานว่าง (เปิดรับทุกคน)
+                          </span>
+                        ))}
+                    </div>
+                    <DbCombobox
+                      value={editAssigneeSearch}
+                      selectedValue={editAssigneeId}
+                      options={staffComboboxOptions}
+                      placeholder="เว้นว่าง = งานว่าง"
+                      onChange={(val) => {
+                        setEditAssigneeSearch(val);
+                        if (!val) {
+                          setEditAssigneeId('');
+                          setEditAttendanceId('');
+                          setEditAttendanceDate('');
+                        }
+                      }}
+                      onSelectOption={(opt) => {
+                        const nextStaffId = opt?.value || '';
+                        setEditAssigneeId(nextStaffId);
+                        setEditAssigneeSearch(opt?.label || '');
+                        if (nextStaffId) {
+                          setEditHoldForAssign(false);
+                        }
+                        if (nextStaffId !== editAssigneeId) {
+                          if (editCompensationType === 'daily_wage' && nextStaffId) {
+                            const matched = findAutoMatchAttendance(
+                              effectiveAttendance,
+                              nextStaffId,
+                              editAssignedDate
+                            );
+                            setEditAttendanceId(matched ? String(matched.id || '') : '');
+                            setEditAttendanceDate(
+                              matched ? String(matched.work_date || '').slice(0, 10) : ''
+                            );
+                          } else {
+                            setEditAttendanceId('');
+                            setEditAttendanceDate('');
+                          }
+                        }
+                      }}
+                    />
+                    <label className="mt-1.5 flex items-start gap-2 px-2.5 py-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 transition cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editHoldForAssign}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setEditHoldForAssign(checked);
+                          if (checked) {
+                            setEditAssigneeId('');
+                            setEditAssigneeSearch('');
+                            setEditAttendanceId('');
+                            setEditAttendanceDate('');
+                            setEditStatus('assigned');
+                          } else if (!editAssigneeId) {
+                            setEditStatus('open');
+                          }
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                      />
+                      <span className="min-w-0 leading-tight">
+                        <span className="block text-[11px] font-extrabold text-slate-800">
+                          ลงงานไว้ก่อน (รอจ่ายงาน)
+                        </span>
+                        <span className="block text-[10px] font-medium text-slate-500 mt-0.5">
+                          ซ่อนจากหน้างานว่างพนักงาน และยังไม่แจ้งเตือน LINE
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      วันที่จ่ายงาน
+                    </label>
+                    <ModernDateTimePicker
+                      value={editAssignedDate}
+                      onChange={(e) => setEditAssignedDate(e?.target?.value || '')}
+                      hasTime={false}
+                      placeholder="เลือกวันที่จ่ายงาน"
+                      compact
                     />
                   </div>
                   <div>
@@ -873,12 +1627,157 @@ function TaskDetailModalBody({
                     />
                   </div>
                 </div>
+
+                {/* Row 3A: Compensation Type Toggle */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700">
+                    รูปแบบค่าตอบแทน
+                  </label>
+                  <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditCompensationType('piece_rate');
+                        setEditAttendanceId('');
+                        setEditAttendanceDate('');
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                        editCompensationType !== 'daily_wage'
+                          ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      รายชิ้น
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditCompensationType('daily_wage');
+                        setEditRate('0');
+                        if (!editAttendanceId && editAssigneeId) {
+                          const matched = findAutoMatchAttendance(
+                            effectiveAttendance,
+                            editAssigneeId,
+                            editAssignedDate
+                          );
+                          if (matched) {
+                            setEditAttendanceId(String(matched.id || ''));
+                            setEditAttendanceDate(String(matched.work_date || '').slice(0, 10));
+                          }
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                        editCompensationType === 'daily_wage'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      ค่าตอบแทนรายวัน
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 3B: Quantity, Unit Label & Unit Rate / Daily Wage Info */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      จำนวน
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={editQty}
+                      onChange={(e) => setEditQty(e.target.value)}
+                      className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      หน่วยนับ
+                    </label>
+                    <input
+                      type="text"
+                      value={editUnitLabel}
+                      onChange={(e) => setEditUnitLabel(e.target.value)}
+                      placeholder="ชิ้น"
+                      className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+                  {editCompensationType === 'daily_wage' ? (
+                    <div className="flex flex-col justify-end">
+                      <div className="px-3 py-2.5 rounded-xl bg-indigo-100/70 border border-indigo-200 text-indigo-900 text-xs font-extrabold">
+                        รวมอยู่ในค่าแรงรายวันแล้ว (฿0 รายชิ้น)
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        ค่าตอบแทน / หน่วย (฿)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={editRate}
+                        onChange={(e) => setEditRate(e.target.value)}
+                        className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Row 3C: Attendance Match Picker (Daily Wage only) */}
+                {editCompensationType === 'daily_wage' && (
+                  <div className="space-y-1.5 p-3 rounded-xl bg-white border border-indigo-200/80">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label className="block text-xs font-bold text-indigo-900">
+                        วันเข้างานที่จับคู่
+                      </label>
+                      {!editAssigneeId && (
+                        <span className="text-[11px] font-semibold text-indigo-600">
+                          เลือกผู้รับผิดชอบด้านบนเพื่อเลือกวันเข้างาน
+                        </span>
+                      )}
+                    </div>
+                    <StatusDropdown
+                      size="sm"
+                      ariaLabel="วันเข้างานที่จับคู่"
+                      value={editAttendanceId}
+                      options={editAttendanceOptions}
+                      onChange={(nextVal) => {
+                        const opt = editAttendanceOptions.find(
+                          (o) => String(o.value) === String(nextVal)
+                        );
+                        setEditAttendanceId(nextVal || '');
+                        setEditAttendanceDate(opt?.workDate || '');
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* Row 4: Description / Notes */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    รายละเอียด / หมายเหตุ
+                  </label>
+                  <input
+                    type="text"
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    placeholder="ระบุรายละเอียดเพิ่มเติม (ไม่บังคับ)"
+                    className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  />
+                </div>
+
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-xs font-bold text-indigo-800 tabular-nums">
                     ยอดรวมใหม่:{' '}
-                    {Number(editRate || 0) === 0
-                      ? 'รอแจ้งค่าตอบแทน'
-                      : formatMoneyTHB(Number(editQty || 0) * Number(editRate || 0))}
+                    {editCompensationType === 'daily_wage'
+                      ? 'ค่าตอบแทนรายวัน (฿0 รายชิ้น)'
+                      : Number(editRate || 0) === 0
+                        ? 'รอแจ้งค่าตอบแทน'
+                        : formatMoneyTHB(Number(editQty || 0) * Number(editRate || 0))}
                   </span>
                   <button
                     type="button"
@@ -957,15 +1856,174 @@ function TaskDetailModalBody({
               </div>
             )}
 
-            {/* Embedded Tutorial & Work Instructions */}
-            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-3.5 sm:p-4">
-              <TutorialViewerContent
-                tutorial={tutorial}
-                fallbackSteps={Array.isArray(task.steps_snapshot) ? task.steps_snapshot : []}
-                fallbackMedia={Array.isArray(task.media_snapshot) ? task.media_snapshot : []}
-                fallbackDescription={task.description || ''}
-                compact
-              />
+            {/* Embedded Tutorial & Task Sub-Images */}
+            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-3.5 sm:p-4 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BookOpen
+                    className="w-4 h-4 text-[var(--theme-main)] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h3 className="text-sm font-extrabold text-slate-800">
+                    ตัวอย่างสอนทำ &amp; รูปภาพย่อย
+                  </h3>
+                </div>
+
+                {isManager && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <input
+                      ref={subImageFileRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        handleUploadSubImages(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isSavingTutorial || Boolean(busyAction)}
+                      onClick={() => setShowTutorialPicker((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-indigo-700 border border-indigo-200 hover:bg-indigo-50 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{tutorial ? 'เปลี่ยนตัวอย่างสอนทำ' : 'เลือกตัวอย่างสอนทำ'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUploadingSubImages || Boolean(busyAction)}
+                      onClick={() => subImageFileRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isUploadingSubImages ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>เพิ่มรูปภาพย่อย</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {isManager && showTutorialPicker && (
+                <div className="p-3 rounded-xl bg-white border border-indigo-200/80 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-indigo-900">
+                      ค้นหาและเลือกตัวอย่างสอนทำเพื่อเชื่อมกับงานนี้
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTutorialPicker(false);
+                        setTutorialSearch('');
+                      }}
+                      className="text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+                    >
+                      ปิด
+                    </button>
+                  </div>
+                  <DbCombobox
+                    value={tutorialSearch}
+                    selectedValue={tutorial?.id ? String(tutorial.id) : ''}
+                    options={tutorialOptions}
+                    disabled={isSavingTutorial}
+                    placeholder="พิมพ์ชื่อหรือรหัสตัวอย่างสอนทำ..."
+                    emptyText="ไม่พบตัวอย่างสอนทำที่ตรงกัน"
+                    onChange={(val) => setTutorialSearch(val)}
+                    onSelectOption={handleSelectTutorial}
+                  />
+                  {isSavingTutorial && (
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      <span>กำลังเชื่อมตัวอย่างสอนทำ...</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Sub-section 1: รูปภาพย่อย */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-700">
+                    รูปภาพย่อย ({subImages.length})
+                  </span>
+                </div>
+
+                {subImages.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {subImages.map((img, idx) => (
+                      <div
+                        key={img.url}
+                        className="relative group aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-white"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setViewerState({
+                              images: subImages.map((item) => item.url),
+                              initialIndex: idx,
+                              title: 'รูปภาพย่อยประกอบงาน'
+                            })
+                          }
+                          className="w-full h-full block cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)]"
+                        >
+                          <img
+                            src={processImageUrl(img.url)}
+                            alt={img.title || `รูปภาพย่อย ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                          />
+                        </button>
+                        {img.removable && isManager && (
+                          <button
+                            type="button"
+                            aria-label="ลบรูปภาพย่อย"
+                            disabled={busyAction === 'remove_sub_image'}
+                            onClick={() => handleRemoveSubImage(img.url)}
+                            className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-slate-900/75 text-white flex items-center justify-center hover:bg-rose-600 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-slate-100/90 border border-dashed border-slate-200 px-3.5 py-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-12 h-9 rounded-lg bg-slate-200/80 flex items-center justify-center text-[11px] font-bold text-slate-500 shrink-0">
+                        photo
+                      </div>
+                      <span className="text-xs font-semibold text-slate-500">
+                        ยังไม่มีรูปภาพย่อย
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Sub-section 2: ตัวอย่างสอนทำ */}
+              <div className="space-y-2.5 pt-2.5 border-t border-slate-200/70">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-extrabold text-slate-700">ตัวอย่างสอนทำ</span>
+                  {tutorial?.title && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--theme-light)] text-[var(--theme-ink)] border border-[var(--theme-main)]/20 max-w-full truncate">
+                      {tutorial.title}
+                    </span>
+                  )}
+                </div>
+                <TutorialViewerContent
+                  tutorial={tutorialForViewer}
+                  fallbackSteps={Array.isArray(task.steps_snapshot) ? task.steps_snapshot : []}
+                  fallbackMedia={nonImageFallbackMedia}
+                  fallbackDescription={task.description || ''}
+                  compact
+                />
+              </div>
             </div>
 
             {/* Submitted Work Proofs */}
@@ -1560,8 +2618,9 @@ function TaskDetailModalBody({
                     const actorStaff = log.actor_staff_id
                       ? staffById[String(log.actor_staff_id)]
                       : null;
-                    const actorName =
+                    const logActorName =
                       log.actor_name ||
+                      log.meta?.actor_name ||
                       getStaffDisplayName(actorStaff) ||
                       (isSameStaffIdentity(log.actor_staff_id, userProfile, staffList)
                         ? userProfile?.name || 'ฉัน'
@@ -1577,7 +2636,7 @@ function TaskDetailModalBody({
                         />
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-extrabold text-slate-800">{actionLabel}</span>
-                          <span className="text-slate-500">โดย {actorName}</span>
+                          <span className="text-slate-500">โดย {logActorName}</span>
                           <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
                             {sourceLabel}
                           </span>
@@ -1618,6 +2677,23 @@ function TaskDetailModalBody({
         }
       />
 
+      {/* Permanent Delete Task Confirmation */}
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        type="danger"
+        title="ยืนยันการลบงานถาวร"
+        message={
+          status === 'paid' || task?.payout_status === 'paid' || Boolean(task?.settlement_id)
+            ? 'งานนี้อยู่ในสถานะจ่ายเงินแล้ว การลบจะนำรายการ ประวัติ และต้นทุนค่างานออกจากระบบอย่างถาวรและไม่สามารถกู้คืนได้ ต้องการลบงานนี้หรือไม่?'
+            : 'งานนี้และประวัติการดำเนินการจะถูกลบออกจากระบบอย่างถาวรและไม่สามารถกู้คืนได้ ต้องการลบงานนี้หรือไม่?'
+        }
+        confirmText="ลบงานถาวร"
+        cancelText="กลับไป"
+        isLoading={busyAction === 'delete'}
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={handleConfirmDelete}
+      />
+
       {/* Unsaved draft close guard */}
       {closeConfirmDialog}
 
@@ -1639,7 +2715,7 @@ export default function TaskDetailModal(props) {
   const keyTaskId = normalizeTaskId(props.taskId) || 'none';
   return (
     <TaskDetailModalBody
-      key={`${keyTaskId}-${props.initialTask?.updated_at || ''}`}
+      key={keyTaskId}
       {...props}
     />
   );

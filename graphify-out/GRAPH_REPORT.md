@@ -1,17 +1,17 @@
 # Graph Report - Flower2U  (2026-12-17)
 
 ## Corpus Check
-- 307 files · ~841,393 words
+- 308 files · ~843,589 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 8 file(s) not represented in the graph (top: (none) 2, .gs 2, .css 2)
+- Unclassified: 9 file(s) not represented in the graph (top: (none) 2, .gs 2, .css 2)
 
 ## Summary
-- 3146 nodes · 8362 edges · 146 communities (140 shown, 6 thin omitted)
-- Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 387 edges (avg confidence: 0.94)
+- 3153 nodes · 8384 edges · 140 communities (134 shown, 6 thin omitted)
+- Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 388 edges (avg confidence: 0.94)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `93348431`
+- Built from commit: `2e8e0a5d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -40,7 +40,7 @@
 - monitor_backend_health.cjs
 - sync_auth_users.cjs
 - ref_fs
-- lineFlexBuilder.js
+- lineFlexBuilder.ts
 - qrLabels.js
 - syncService.test.cjs
 - inventoryCompactInstaller.test.cjs
@@ -53,16 +53,16 @@
 - productionUiSafety.test.cjs
 - fetchProjectDetailOnDemand
 - inventory-redesign.md
-- inventoryWorkflow.test.cjs
+- ref_esbuild
 - pageNavigation.test.cjs
 - qrLabelPrint.test.cjs
 - dependencies
 - studioCatalog.js
 - Staff.jsx
-- ModernDateTimePicker
+- IssueCartDrawer.jsx
 - qrScanner.test.cjs
 - 4.6 Cash Operations (Strict RBAC)
-- createIssue
+- warehouseService.js
 - studio3d/src/App.jsx
 - Quotations
 - Independent Browser QA Report: Plan C Responsive Inventory Components
@@ -70,7 +70,7 @@
 - Home.jsx
 - Inventory Plan C — Backend Architecture & UI API Handoff
 - stagedBagsService.js
-- Artists.jsx
+- ref_react
 - Flower2you Inventory: Compact Architecture Review
 - Compact inventory contract — approved implementation direction
 - 4. Frontend Service API (`src/services/warehouseService.js`)
@@ -89,69 +89,63 @@
 - inventory-offline-db.js
 - ref_node_path
 - 🌸 Flower2U - Master System Architecture & Agent Onboarding Roadmap
-- react
-- 4. ข้อตกลงและกฎเหล็กประจำตัว (Non-Negotiable Directives)
-- tutorialMedia.js
+- UserProfileModal.jsx
+- Finance.jsx
+- sanitizeUserError
 - passwordResetSystem.test.cjs
 - Tasks.jsx
 - workHubUiSmoke.test.cjs
-- UserProfileModal.jsx
+- banknoteTextures.js
 - studio3d/package.json
 - Finance.jsx
-- Settings.jsx
-- qrLabels.test.cjs
-- loadWarehouseStock
+- saveStaffSync
+- ref_node_assert
+- PrimitiveMesh.jsx
 - 6. กฎเหล็กและข้อห้ามเด็ดขาดสำหรับ Agent
 - พิมพ์เขียวโครงสร้างฐานข้อมูล Supabase และแผนพัฒนาระบบในอนาคต
 - vite.config.js
-- studio3d/src/App.jsx
+- ProjectWorkAssignmentsSection.jsx
 - รายละเอียดการปฏิบัติการแต่ละขั้นตอน:
-- sanitizeUserError
-- ProjectProductPickerModal.jsx
+- lineWebhookAndNotifications.test.cjs
+- createStaffResetTokenSync
 - CashVaultView.jsx
 - useMobileScrollChrome
 - PricingSummaryModal.jsx
-- stagedBagsService.js
+- inventoryWorkflow.test.cjs
 - 2. โครงสร้างและลำดับข้อมูลที่ตกลงล่าสุด (Agreed Data Flow & Order)
-- processImageUrl
+- Tutorials.jsx
 - surfaceFinishTextures.js
 - StudioCanvas.jsx
 - useSceneStore
 - VideoStudioOverlay.jsx
 - exportStudioImage.js
-- สถาปัตยกรรมระบบสแกนและพิมพ์ฉลาก QR ครุภัณฑ์ (Plan C — QR Subsystem)
+- payrollAndAttendanceSchema.js
 - ref_node_path
 - 🎨 แผนสเปกและสถาปัตยกรรมระบบ Flower2U Studio 3D (`แผน Studio 3D.md`)
 - pngContourTracer.js
 - sceneSyncService.js
-- TaskDetailModal.jsx
+- workHubMath.js
 - 🌸 แผนพัฒนาระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE/Discord — Flower2U Work Hub (`แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md`)
 - floralProcedural.js
 - VenueBackdropMesh.jsx
 - productService.js
-- StatusDropdown
+- inventoryFullPreview.test.cjs
 - studio3dService.js
-- Studio3DDetailModal.jsx
+- inventoryUi.test.cjs
 - imageViewerIndex.test.cjs
 - db.js
-- dependencies
-- Studio3DHub.jsx
-- FloralClusterMesh.jsx
-- studio3dChecklistSync.js
-- PersistentPage.jsx
+- README.md
+- DbCombobox
+- inventoryComponents.test.cjs
+- 5. Security Assessment & Base Table Hardening
+- eslint.config.js
 - 3. การผูก API ฝั่ง Backend (`warehouseService.js`)
-- mergeGeometries
-- saveSettingsToSupabase
+- getActiveClient
 - CatalogPolygonPreview.jsx
 - checklistSwipeConfirm.test.cjs
 - crossMonthSearch.test.cjs
 - inventory-offline-data.js
-- warehouseService.test.cjs
 - studio3dIntegration.test.cjs
-- 9. แผนการพัฒนาแบบแบ่งเฟส (6 Phases)
-- devDependencies
-- scripts
-- modalCloseGuard.test.cjs
 - projectChecklistSystem.test.cjs
 - realtimePermissionsSync.test.cjs
 - studio3dNumberStepper.test.cjs
@@ -162,9 +156,9 @@
 ## God Nodes (most connected - your core abstractions)
 1. `App()` - 112 edges
 2. `getActiveClient()` - 103 edges
-3. `sanitizeUserError()` - 72 edges
-4. `processImageUrl()` - 66 edges
-5. `3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)` - 65 edges
+3. `sanitizeUserError()` - 73 edges
+4. `3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)` - 67 edges
+5. `processImageUrl()` - 66 edges
 6. `Inventory()` - 64 edges
 7. `StatusDropdown()` - 57 edges
 8. `Toast()` - 57 edges
@@ -172,41 +166,41 @@
 10. `Staff()` - 43 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `2.3 Postgres RPCs และ Triggers สำคัญ (Server-Enforced Integrity)` --references--> `Home()`  [INFERRED]
-  แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md → src/Home.jsx
+- `[2026-11-30 - ระบบเช็กลิสต์เตรียมงานอัจฉริยะ (`Checklists`) + Modal 2 โหมด + Sub-Checklist แม่-ลูก + IndexedDB v7 + สแกนยืม-คืนเครื่องมือ]` --references--> `Checklists()`  [INFERRED]
+  .agents/memory/SESSION_LOG.md → src/Checklists.jsx
 - `1. วิเคราะห์โครงสร้างข้อมูลเดิม (Google Sheets Legacy Analysis)` --references--> `Settings()`  [INFERRED]
   F2U_DATABASE_SCHEMA_AND_EXPANSION_PLAN.md → src/Settings.jsx
+- `🚀 จุดเด่นของระบบ (Key Features)` --references--> `BatchDeliveryBanner()`  [INFERRED]
+  README.md → src/components/common/BatchDeliveryBanner.jsx
 - `5. สารบัญโมดูลระบบ 11 วิวหลัก` --references--> `BatchDeliveryBanner()`  [INFERRED]
   ROADMAP.md → src/components/common/BatchDeliveryBanner.jsx
-- `3.4 หน้าหลัก (`src/Home.jsx`) — อัปเกรดเป็น "My Work & Wallet Hub"` --references--> `HomeWorkSummaryCard()`  [INFERRED]
-  แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md → src/components/home/HomeWorkSummaryCard.jsx
-- `[2026-11-23 - ป้องกันการปิด Modal กรอกข้อมูลโดยไม่ตั้งใจ (Disable Backdrop Dismiss + Smart Dirty Close Guard ทุก Modal กรอกข้อมูลทั้งระบบ)]` --references--> `useModalCloseGuard()`  [INFERRED]
-  .agents/memory/SESSION_LOG.md → src/hooks/useModalCloseGuard.jsx
+- `[2026-11-06 - กะค่ำ (Global Real-time Theme Synchronization & Icon Fix)]` --references--> `StoreIcon()`  [INFERRED]
+  .agents/memory/SESSION_LOG.md → src/components/icons/SocialIcons.jsx
 
 ## Import Cycles
 - None detected.
 
-## Communities (146 total, 6 thin omitted)
+## Communities (140 total, 6 thin omitted)
 
 ### Community 0 - "package.json"
 Cohesion: 0.08
-Nodes (28): homepage, dexie, lucide-react, react, react-dom, @supabase/supabase-js, tailwindcss, @tailwindcss/postcss (+20 more)
+Nodes (23): homepage, dexie, lucide-react, react, react-dom, @supabase/supabase-js, tailwindcss, @tailwindcss/postcss (+15 more)
 
 ### Community 1 - "syncService.js"
 Cohesion: 0.04
-Nodes (71): [2026-11-24 - แก้ Modal ซ้อนใต้ Header/Sidebar ทั้งระบบ + ถอด `database_scripts/` และ Hardcoded APIs ออกจาก Git], [2026-11-26 - อัปเดตเมนูตามสิทธิ์บทบาทและตำแหน่งพนักงานแบบ Realtime ทันทีไม่ต้องรีเฟรช], ResetPasswordView(), verifyResetToken(), ARTIST_COLUMNS, ASSET_LOAN_COLUMNS, ASSET_UNIT_COLUMNS, broadcastStaffUpdated() (+63 more)
+Nodes (56): [2026-11-23 - แก้บั๊กบันทึกโฟลเดอร์ Google Drive (จัดเก็บไฟล์) ในหน้าตั้งค่าแล้วลิงก์หาย], ARTIST_COLUMNS, ASSET_LOAN_COLUMNS, ASSET_UNIT_COLUMNS, CHECKLIST_ITEM_COLUMNS, CUSTOMER_COLUMNS, DEFAULT_ASSET_UNITS, DEFAULT_INVENTORY_ITEMS_SPEC (+48 more)
 
 ### Community 2 - "StaffAttendanceTab.jsx"
-Cohesion: 0.16
-Nodes (20): ATTENDANCE_STATUS_OPTIONS, BOARD_FILTER_OPTIONS, BOARD_SORT_OPTIONS, CLOCK_IN_PRESETS, CLOCK_OUT_PRESETS, extractPickerDateStr(), formatDateTH(), formatHoursLabel() (+12 more)
+Cohesion: 0.12
+Nodes (30): ATTENDANCE_STATUS_OPTIONS, BOARD_FILTER_OPTIONS, BOARD_SORT_OPTIONS, CLOCK_IN_PRESETS, CLOCK_OUT_PRESETS, extractPickerDateStr(), formatDateTH(), formatHoursLabel() (+22 more)
 
 ### Community 3 - "ProjectChecklistModal.jsx"
-Cohesion: 0.06
-Nodes (76): [2026-11-30 - ระบบเช็กลิสต์เตรียมงานอัจฉริยะ (`Checklists`) + Modal 2 โหมด + Sub-Checklist แม่-ลูก + IndexedDB v7 + สแกนยืม-คืนเครื่องมือ], ChecklistCardSkeleton(), ChecklistDocumentCard, Checklists(), ChecklistPhotoPickerModal(), normalizeUploadedEntries(), buildChecklistPrintHtml(), ChecklistPrintSheet() (+68 more)
+Cohesion: 0.05
+Nodes (88): ChecklistCardSkeleton(), ChecklistDocumentCard, Checklists(), ChecklistPhotoPickerModal(), normalizeUploadedEntries(), buildChecklistPrintHtml(), ChecklistPrintSheet(), escapeHtml() (+80 more)
 
 ### Community 4 - "ImageViewer"
-Cohesion: 0.15
-Nodes (24): [2026-11-06 - กะค่ำ (Global Real-time Theme Synchronization & Icon Fix)], [2026-11-06 - กะค่ำ (Quotation Alignment, Comma Formatting, Theme Engine 120 FPS & Cross-Tab/All-Page Realtime Sync)], ShopFooter(), CustomerQuotationView(), CustomerTrackingView(), LineIcon(), StoreIcon(), TelegramIcon() (+16 more)
+Cohesion: 0.12
+Nodes (35): [2026-11-06 - กะค่ำ (Quotation Alignment, Comma Formatting, Theme Engine 120 FPS & Cross-Tab/All-Page Realtime Sync)], [2026-12-16 - แก้บั๊กกดดูรูป/สลิปแล้วเด้งไปรูปแรก (`ImageViewer` + ปุ่มสลิปหลายใบใน `Finance`)], ResetPasswordView(), ImageViewer(), resolveImageViewerInput(), ShopFooter(), CustomerQuotationView(), CustomerTrackingView() (+27 more)
 
 ### Community 5 - "devDependencies"
 Cohesion: 0.11
@@ -217,32 +211,32 @@ Cohesion: 0.13
 Nodes (15): 10. Native Memory & Session Continuity, 11. Strict Custom UI Directive (Banned Native Browser Dialogs & Date Pickers), 12. กฎเหล็ก 4 ข้อ (Strict 4-Rule Protocol), 13. Multi-Agent Orchestration Policy (Gemini 4 Only — No Gemini 3), 14. Strict Clean Production UI (Zero Developer / SQL / Technical Notices in App), 1. Ponytail (Lazy Senior Dev Mode), 2. OmniRoute (Provider & Model Fallback), 3. Graphify (Codebase Knowledge Graph) (+7 more)
 
 ### Community 7 - "HelperPayrollView.jsx"
-Cohesion: 0.13
-Nodes (26): [2026-12-15 - ออกแบบและจัดทำพิมพ์เขียวระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE Multi-Bot / Discord (`แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md` — ยังไม่เริ่มเขียนโค้ด)], FAILED_AVATAR_URLS, formatCurrency(), formatPayrollDate(), formatShortChipDate(), formatYearMonthLabel(), getItemSelectionKey(), getStaffDefaultDailyWage() (+18 more)
+Cohesion: 0.17
+Nodes (21): FAILED_AVATAR_URLS, formatCurrency(), formatPayrollDate(), formatShortChipDate(), formatYearMonthLabel(), getItemSelectionKey(), getStaffDefaultDailyWage(), getStaffDisplayName() (+13 more)
 
 ### Community 8 - "3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)"
-Cohesion: 0.06
-Nodes (32): [2026-10-21], [2026-10-22], [2026-11-05 - กะดึก], [2026-11-05 - กะบ่าย/เย็น (Table Black Line Glitch Elimination & Financial Ledger Overhaul)], [2026-11-05 - กะเช้า/บ่าย], [2026-11-05 - ยกระดับ UX/UI Modal ทุกหน้าให้เป็นดีไซน์เดียวกับหน้าแผนงาน (Unified Modal Design System)], [2026-11-06 - กะค่ำ (Brand Logo Dynamic Theme Sync)], [2026-11-06 - กะค่ำ (Brand Logo & Settings Reversion to Original)] (+24 more)
+Cohesion: 0.05
+Nodes (40): [2026-10-21], [2026-10-22], [2026-11-05 - กะดึก], [2026-11-05 - กะบ่าย/เย็น (Table Black Line Glitch Elimination & Financial Ledger Overhaul)], [2026-11-05 - กะเช้า/บ่าย], [2026-11-05 - ยกระดับ UX/UI Modal ทุกหน้าให้เป็นดีไซน์เดียวกับหน้าแผนงาน (Unified Modal Design System)], [2026-11-06 - กะค่ำ (Brand Logo Dynamic Theme Sync)], [2026-11-06 - กะค่ำ (Brand Logo & Settings Reversion to Original)] (+32 more)
 
 ### Community 9 - "index.js"
 Cohesion: 0.07
-Nodes (38): zod, artistFormSchema, artistPayloadSchema, customerFormSchema, customerPayloadSchema, inventoryItemFormSchema, inventoryItemPayloadSchema, locationFormSchema (+30 more)
+Nodes (40): zod, artistFormSchema, artistPayloadSchema, customerFormSchema, customerPayloadSchema, inventoryItemFormSchema, inventoryItemPayloadSchema, locationFormSchema (+32 more)
 
 ### Community 10 - "workAssignmentService.js"
-Cohesion: 0.12
-Nodes (33): [2026-12-17 - ระบบคลังสินค้า + รายการย่อย/วิธีทำ เชื่อมแผนงาน + แก้บั๊กล็อกอิน/Modal/Eye-Icon + อัปเกรด Zero-Egress IndexedDB & Realtime + ปรับ UX/UI เต็มจอ], ACTION_TO_NOTIFICATION_EVENT, claimWorkAssignment(), createWorkAssignment(), deleteWorkAssignment(), dispatchPayrollUpdated(), dispatchWorkHubUpdated(), dispatchWorkNotification() (+25 more)
+Cohesion: 0.10
+Nodes (34): [2026-12-17 - ระบบคลังสินค้า + รายการย่อย/วิธีทำ เชื่อมแผนงาน + แก้บั๊กล็อกอิน/Modal/Eye-Icon + อัปเกรด Zero-Egress IndexedDB & Realtime + ปรับ UX/UI เต็มจอ], createEmptyWebhookForm(), DEFAULT_DISCORD_EVENTS, DISCORD_EVENT_OPTIONS, DiscordWebhookManager(), maskDiscordWebhookUrl(), resolveWebhookEvents(), ACTION_TO_NOTIFICATION_EVENT (+26 more)
 
 ### Community 11 - "vercel.json"
 Cohesion: 0.50
 Nodes (3): buildCommand, installCommand, rewrites
 
 ### Community 13 - "productionService.js"
-Cohesion: 0.12
-Nodes (35): 5.1 Direct REST Table Write Bypass Lockdown (`inventory_items`, `asset_units`, Legacy Tables), 5.2 Legacy Banknote Privacy & Restrictive RLS Architecture, 5.3 Anti-Privilege Escalation Triggers, 5.4 Backend Review Corrections & Hardened Invariants (Supervisor Audit Fixes), 5. Security Assessment & Base Table Hardening, activeProductionSubscriptions, createProductionAssignment(), createProductionIssue() (+27 more)
+Cohesion: 0.25
+Nodes (17): activeProductionSubscriptions, createProductionAssignment(), createProductionIssue(), generateIdempotencyKey(), inspectProductionCash(), inspectProductionWork(), listWarehousePeople(), loadProductionProject() (+9 more)
 
 ### Community 14 - "Inventory.jsx"
 Cohesion: 0.15
-Nodes (38): [2026-11-10 - ปรับปรุงความถูกต้องและความสมบูรณ์ UI คลังสินค้า Plan C (Plan C UI Hardening & Bug Fixes)], 2026-11-15 — Game-Style Inventory Backpack, 1-Modal Hub, Shopping-Cart Staged Bags & Seamless Finance ↔ Inventory Sync, InventoryHeader(), InventoryNavTabs(), MigrationNoticeBanner(), Inventory(), QrLabelPrint, QrScanner (+30 more)
+Nodes (34): [2026-11-10 - ปรับปรุงความถูกต้องและความสมบูรณ์ UI คลังสินค้า Plan C (Plan C UI Hardening & Bug Fixes)], 2. ขอบเขตกรรมสิทธิ์ไฟล์ (File Ownership & Responsibilities), InventoryHeader(), InventoryNavTabs(), MigrationNoticeBanner(), Inventory(), QrLabelPrint, addAssetUnit() (+26 more)
 
 ### Community 15 - "แผนพัฒนา: ระบบหน้าการเงินและตารางบันทึกกำไรขาดทุน (Flower2U)"
 Cohesion: 0.10
@@ -284,17 +278,17 @@ Nodes (5): client, { createClient }, envPath, fs, path
 Cohesion: 0.33
 Nodes (3): envPath, fs, path
 
-### Community 25 - "lineFlexBuilder.js"
+### Community 25 - "lineFlexBuilder.ts"
 Cohesion: 0.07
-Nodes (84): buildDailySummaryEmbed(), buildQuotaWarningEmbed(), buildTaskEventEmbed(), DISCORD_EVENT_COLORS, EVENT_TITLES, formatDeadline(), formatNumber(), formatWage() (+76 more)
+Nodes (86): aggregateDailySummaryStats(), createDiscordSummaryHandler(), OVERDUE_ELIGIBLE_STATUSES, createLineWebhookHandler(), fetchStaffSummary(), fetchTaskSummary(), forwardDiscordEvent(), getCurrentYearMonth() (+78 more)
 
 ### Community 28 - "qrLabels.js"
-Cohesion: 0.16
-Nodes (30): makeIdempotencyKey(), QrLabelPrint(), A4_DIMENSIONS_MM, BARCODE_DENSITIES, buildPrintHtml(), calculateRollLayout(), calculateSheetLayout(), decodeQrPayload() (+22 more)
+Cohesion: 0.09
+Nodes (44): 1. ขอบเขตกรรมสิทธิ์ไฟล์ (File Ownership), 2. รูปแบบ Payload มาตรฐาน (QR Data Format), 3.1 `QrScanner`, 3.2 `QrLabelPrint`, 3. การเชื่อมต่อกับ `src/Inventory.jsx`, 4. สถานะการตรวจสอบความถูกต้อง (Verification Status), Props:, Props: (+36 more)
 
 ### Community 29 - "syncService.test.cjs"
-Cohesion: 0.05
-Nodes (26): assert, createInMemoryAdmin(), createQueryBuilder(), execute(), matchesFilters(), path, { pathToFileURL }, SECRETS (+18 more)
+Cohesion: 0.06
+Nodes (20): [2026-11-10 - รอบดึก (Missing Numbers Bug Fix, Filter Clean-up & Mobile Multi-Item Card UX Overhaul)], applyProjectsData(), assert, deps, clone(), evaluate(), fs, harness() (+12 more)
 
 ### Community 30 - "inventoryCompactInstaller.test.cjs"
 Cohesion: 0.05
@@ -314,7 +308,7 @@ Nodes (35): 1. Executive Summary & Architecture Overview, 2.1 Role-Based Permiss
 
 ### Community 34 - "workHubPayrollSync.test.cjs"
 Cohesion: 0.07
-Nodes (23): assert, esbuild, fs, loadJsxComponent(), path, React, ReactDOMServer, root (+15 more)
+Nodes (20): assert, fs, path, root, { test }, vm, assert, fs (+12 more)
 
 ### Community 35 - "5. Production Assignment Lifecycle RPCs"
 Cohesion: 0.08
@@ -325,20 +319,20 @@ Cohesion: 0.10
 Nodes (19): 1. Overview & Architectural Principles, 2.1 Table Definitions, 2.2 People Registry Enhancements, 2. Database Schema (`database_scripts/inventory_production_hub.sql`), 3. Seamless Inventory & Cash Integration, 4.1 People Pickers & Resolution, 4.2 Project Production Board Loader, 4.3 Issue Creation with Production Work (+11 more)
 
 ### Community 37 - "productionUiSafety.test.cjs"
-Cohesion: 0.05
-Nodes (36): componentCache, dom, esbuild, { JSDOM }, loadProductionComponent(), path, resetHarness(), setHarness() (+28 more)
+Cohesion: 0.04
+Nodes (43): componentCache, dom, esbuild, { JSDOM }, loadProductionComponent(), path, resetHarness(), setHarness() (+35 more)
 
 ### Community 38 - "fetchProjectDetailOnDemand"
-Cohesion: 0.13
-Nodes (19): [2026-11-04 - การขยายระบบเต็มรูปแบบ & Zero-Egress Architecture Execution], [2026-11-10 - รอบดึก (Missing Numbers Bug Fix, Filter Clean-up & Mobile Multi-Item Card UX Overhaul)], [2026-12-16 - ระบบยืนยันการเข้างานพนักงาน (`รอยืนยัน` / `ยืนยัน` / `ปฏิเสธ`) + เลือกวันที่และตัวกรอง/เรียงสถานะหน้าลงเวลา + หน้าต่างยืนยันก่อนสไลด์ลบเช็กลิสต์], cacheProjectRows(), fetchChildItemsForProjects(), fetchProjectDetailOnDemand(), fetchProjectSlipsBatch(), isMissingIsVoidedColumnError() (+11 more)
+Cohesion: 0.15
+Nodes (18): [2026-11-04], [2026-11-04 - การขยายระบบเต็มรูปแบบ & Zero-Egress Architecture Execution], [2026-12-16 - ระบบยืนยันการเข้างานพนักงาน (`รอยืนยัน` / `ยืนยัน` / `ปฏิเสธ`) + เลือกวันที่และตัวกรอง/เรียงสถานะหน้าลงเวลา + หน้าต่างยืนยันก่อนสไลด์ลบเช็กลิสต์], cacheProjectRows(), fetchChildItemsForProjects(), fetchProjectDetailOnDemand(), fetchProjectSlipsBatch(), isMissingIsVoidedColumnError() (+10 more)
 
 ### Community 39 - "inventory-redesign.md"
 Cohesion: 0.11
 Nodes (17): การใช้ QR และมือถือ, ของหายและความรับผิดชอบ, คำแนะนำจากขั้นตอนงานจริง, งานในโกดังกับรอบออกงาน, จ่ายธนบัตรให้ผู้ช่วยพับหรือใส่ซอง, ประเด็นที่ยังรอคำตอบ, ผลลัพธ์ที่ต้องได้, ยืมรายบุคคลและรายทีม (+9 more)
 
-### Community 40 - "inventoryWorkflow.test.cjs"
-Cohesion: 0.04
-Nodes (39): jsdom, @testing-library/react, assert, dom, esbuild, { JSDOM }, path, React (+31 more)
+### Community 40 - "ref_esbuild"
+Cohesion: 0.11
+Nodes (13): jsdom, assert, esbuild, { JSDOM }, loaded, { test }, assert, esbuild (+5 more)
 
 ### Community 41 - "pageNavigation.test.cjs"
 Cohesion: 0.13
@@ -353,16 +347,16 @@ Cohesion: 0.14
 Nodes (14): dependencies, dexie, @hookform/resolvers, jsbarcode, leaflet, lucide-react, qrcode, react (+6 more)
 
 ### Community 44 - "studioCatalog.js"
-Cohesion: 0.09
-Nodes (61): [2026-12-05 - สร้าง Flower2U Studio 3D ครบ Phase 1 → Phase 3 (`studio3d/` Sub-project — พร้อมใช้งานจริง + ผ่านการตรวจจอ PC/iPad/Mobile)], BANKNOTE_DENOMS, BOX_FACE_SLOTS, buildScaledTableProps(), ColorSwatchInput(), KelvinPickerBlock(), normalizeHexColor(), NumberStepper() (+53 more)
+Cohesion: 0.10
+Nodes (49): [2026-12-05 - สร้าง Flower2U Studio 3D ครบ Phase 1 → Phase 3 (`studio3d/` Sub-project — พร้อมใช้งานจริง + ผ่านการตรวจจอ PC/iPad/Mobile)], [2026-12-08 - แก้บั๊กพิมพ์ตัวเลขขนาดแผ่นใน Studio 3D เด้งไปเลข 5 + แก้ Modal หน้าพนักงานถูก Header/Sidebar ทับตัดหัว + แก้เซฟรูป PNG/WebP ใหม่ใน Studio 3D ไม่ได้ + ปรับจุดปุ่มบันทึกเป็นสถานะเตือนยังไม่ได้บันทึก], BANKNOTE_DENOMS, BOX_FACE_SLOTS, ColorSwatchInput(), KelvinPickerBlock(), normalizeHexColor(), NumberStepper() (+41 more)
 
 ### Community 45 - "Staff.jsx"
-Cohesion: 0.15
-Nodes (29): PasswordResetLinkModal(), addHelperAdvance(), addHelperDailyWages(), invalidatePayrollSyncCache(), isMissingPayrollSchemaError(), isMissingWorkAssignmentsSchemaError(), loadHelperPayrollBundleLocalFirst(), makeUuid() (+21 more)
+Cohesion: 0.17
+Nodes (27): [2026-12-16 - พัฒนาระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE Multi-Bot / Discord ครบทั้งระบบ (Flower2U Work Hub Phase 1–6)], addHelperAdvance(), addHelperDailyWages(), invalidatePayrollSyncCache(), isMissingPayrollSchemaError(), makeUuid(), recentPersonalPayrollCache, recentProjectWagesCache (+19 more)
 
-### Community 46 - "ModernDateTimePicker"
-Cohesion: 0.21
-Nodes (16): [2026-11-23 - Lead-Orchestrator & Gemini 4 Carbon Wave: Central `<StatusDropdown />` ทั้งระบบ + Mobile Header/CTA Redesign + Project/Staff Modal Redesign + Bug Audit 20 รายการ], 1. Executive Summary, HOURS_24, MINUTES_60, ModernDateTimePicker(), CustodyFlowView(), IssueCartDrawer(), PersonPicker() (+8 more)
+### Community 46 - "IssueCartDrawer.jsx"
+Cohesion: 0.27
+Nodes (9): [2026-11-23 - Lead-Orchestrator & Gemini 4 Carbon Wave: Central `<StatusDropdown />` ทั้งระบบ + Mobile Header/CTA Redesign + Project/Staff Modal Redesign + Bug Audit 20 รายการ], 1. Executive Summary, InventoryItemImage(), IssueCartDrawer(), StockTable(), inventoryImageUrl(), uploadInventoryImage(), StaffAvatar() (+1 more)
 
 ### Community 47 - "qrScanner.test.cjs"
 Cohesion: 0.17
@@ -372,41 +366,41 @@ Nodes (11): assert, createMockStream(), createMockTrack(), dom, esbuild, { JSDOM
 Cohesion: 0.17
 Nodes (12): 4.6 Cash Operations (Strict RBAC), `adjustCashCount({ denomination, deltaCount, reason })`, `deliverCashToCustomer({ projectId, denomination, noteCount, notes })`, `depositCash({ denomination, noteCount, notes })`, `handoverCashBatch({ batchId, toRecipientId, toRecipientName, noteCount, accepted = false, notes })`, `issueCashBatch({ projectId, recipientName, denomination, noteCount, useReservation, notes })`, `receivePreparedCash({ batchId, noteCount, notes })`, `recordCountedOpeningCash({ counts, notes })` (+4 more)
 
-### Community 49 - "createIssue"
-Cohesion: 0.19
-Nodes (15): [2026-11-10 - ปรับปรุงและส่งมอบระบบหลังบ้านคลังสินค้า Plan C (Plan C Backend Hardening, Operations Read RPC & Lifecycle Guarantees)], 5. Client Lifecycle, Auth & Deduplication, 7.2 Service Lifecycle Suite (`tests/warehouseService.test.cjs`), `onWarehouseAuthSessionChange(callback)` & `initWarehouseAuthListener()`, `resetWarehouseAuthSession()`, adjustCashCount(), borrowTools(), createFieldRound() (+7 more)
+### Community 49 - "warehouseService.js"
+Cohesion: 0.13
+Nodes (29): [2026-11-10 - ปรับปรุงและส่งมอบระบบหลังบ้านคลังสินค้า Plan C (Plan C Backend Hardening, Operations Read RPC & Lifecycle Guarantees)], 5. Client Lifecycle, Auth & Deduplication, 7.2 Service Lifecycle Suite (`tests/warehouseService.test.cjs`), `onWarehouseAuthSessionChange(callback)` & `initWarehouseAuthListener()`, `resetWarehouseAuthSession()`, HistoryAuditView(), loadInventoryLocalFirst(), adjustCashCount() (+21 more)
 
 ### Community 50 - "studio3d/src/App.jsx"
 Cohesion: 0.11
-Nodes (35): StudioCanvas(), getObjectIcon(), getObjectSizeSummary(), LeftCatalogPanel(), buildStarterTemplate(), createFloralObject(), createMoneyCakeObject(), createObjectId() (+27 more)
+Nodes (34): StudioCanvas(), getObjectIcon(), getObjectSizeSummary(), LeftCatalogPanel(), buildStarterTemplate(), createFloralObject(), createMoneyCakeObject(), createObjectId() (+26 more)
 
 ### Community 51 - "Quotations"
-Cohesion: 0.17
-Nodes (23): [2026-11-04], [2026-11-05 - อัปเกรดระบบสิทธิ์ Roles & Permissions, แยกหมวดหมู่หน้า Settings, ปรับแต่งรหัสผ่าน และ Profile Popup สไตล์ Facebook], [2026-11-24 - Zero-Knowledge Staff Password Reset Link + QR System (`?reset_token=rst_...`), Anping Sidebar Engine (`80px` <-> `256px`), Cross-Device Sync & Zero-Egress Hardening], 🌸 Flower2U (Flower2you), 🛠️ การติดตั้งและรันระบบ (Quickstart), 🚀 จุดเด่นของระบบ (Key Features), 📌 เอกสารสำคัญสำหรับนักพัฒนาและ AI Agent, BatchDeliveryBanner() (+15 more)
+Cohesion: 0.38
+Nodes (13): [2026-11-05 - อัปเกรดระบบสิทธิ์ Roles & Permissions, แยกหมวดหมู่หน้า Settings, ปรับแต่งรหัสผ่าน และ Profile Popup สไตล์ Facebook], validatePayload(), generateRandomUuid(), isChildItemVoided(), isValidUuid(), saveArtistSync(), saveCustomerSync(), saveInventoryItemSync() (+5 more)
 
 ### Community 52 - "Independent Browser QA Report: Plan C Responsive Inventory Components"
 Cohesion: 0.18
 Nodes (10): 2. Viewport Inspection Matrix, 3.1 Stock Table & Filters (`StockTable.jsx`), 3.2 Issue Cart Drawer (`IssueCartDrawer.jsx`), 3.3 QR Scanner Modal (`QrScanner.jsx`), 3.4 QR Label Print Modal (`QrLabelPrint.jsx`), 3. Interactive Component Verification, 4. Theme Switching Verification, 5. Screenshot Evidence (+2 more)
 
 ### Community 53 - "App.jsx"
-Cohesion: 0.07
-Nodes (56): Analytics, App(), Artists, BANKNOTE_DENOMINATION_OPTIONS, Checklists, CustomerQuotationView, Customers, CustomerTrackingView (+48 more)
+Cohesion: 0.05
+Nodes (64): Analytics, App(), Artists, BANKNOTE_DENOMINATION_OPTIONS, Checklists, CustomerQuotationView, Customers, CustomerTrackingView (+56 more)
 
 ### Community 54 - "Home.jsx"
-Cohesion: 0.19
-Nodes (24): formatThaiDate(), getCurrentYearMonth(), getYearMonthOffset(), Home(), resolveRoleLabel(), THAI_DAYS, THAI_MONTHS_FULL, THAI_MONTHS_SHORT (+16 more)
+Cohesion: 0.17
+Nodes (15): [2026-12-15 - ออกแบบและจัดทำพิมพ์เขียวระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE Multi-Bot / Discord (`แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md` — ยังไม่เริ่มเขียนโค้ด)], formatThaiDate(), getCurrentYearMonth(), getYearMonthOffset(), Home(), resolveRoleLabel(), THAI_DAYS, THAI_MONTHS_FULL (+7 more)
 
 ### Community 55 - "Inventory Plan C — Backend Architecture & UI API Handoff"
 Cohesion: 0.20
 Nodes (9): 1. Overview & Architectural Principles, 2.1 File Location, 2.2 Execution Requirements, 2.3 Tables Created, 2. Migration & Database Setup, 6. Known Boundaries & Non-Goals, 7.1 Database Transaction Suite (`tests/warehouseSql.test.cjs`), 7. Verification Evidence & Test Suites (+1 more)
 
 ### Community 56 - "stagedBagsService.js"
-Cohesion: 0.21
-Nodes (13): GameActionModal(), normalizeType(), TEAM_PRESETS, BANKNOTE_SPECS, GameBackpackGrid(), normalizeItemClass(), InventoryItemImage(), COMBO_PAIRING_RULES (+5 more)
+Cohesion: 0.19
+Nodes (16): [2026-11-16 - กะเช้ามืด (Mobile Magnifying Glass Deferred Filter + Universal Clear `[✕]` + View-Only Modal Lock + DB-Backed `<DbCombobox />`)], GameActionModal(), normalizeType(), TEAM_PRESETS, COMBO_PAIRING_RULES, getRecommendedCombos(), normalizeText(), buildCheckoutFromEvaluatedBag() (+8 more)
 
-### Community 57 - "Artists.jsx"
-Cohesion: 0.15
-Nodes (28): [2026-12-04 - ยกเครื่อง UI/UX, Design System, Accessibility (Lighthouse 61 → 100), Route Code-Splitting (-64.5% Boot JS) และอัปเดตเครื่องมือ Impeccable v4.13.2 + modern-web-guidance v1.0.3], [2026-12-08 - แก้บั๊กพิมพ์ตัวเลขขนาดแผ่นใน Studio 3D เด้งไปเลข 5 + แก้ Modal หน้าพนักงานถูก Header/Sidebar ทับตัดหัว + แก้เซฟรูป PNG/WebP ใหม่ใน Studio 3D ไม่ได้ + ปรับจุดปุ่มบันทึกเป็นสถานะเตือนยังไม่ได้บันทึก], Calendar, Artists(), Calendar(), colorPresets, formatThaiDateBE(), getEventDateObj() (+20 more)
+### Community 57 - "ref_react"
+Cohesion: 0.11
+Nodes (50): 2026-11-15 (Evening) — Global AppBar Vertical Padding & Height Upgrade Across All 11 Pages + Inventory AppBar & QR Studio Redesign, [2026-12-01 - ระบบคิดค่าจ้างทีมช่วยงาน & พาร์ทไทม์ครบวงจร (`HelperPayroll`) + บังคับใช้สิทธิ์บทบาทกำหนดเอง (`Action Permissions`) ทั้งระบบ], [2026-12-04 - ยกเครื่อง UI/UX, Design System, Accessibility (Lighthouse 61 → 100), Route Code-Splitting (-64.5% Boot JS) และอัปเดตเครื่องมือ Impeccable v4.13.2 + modern-web-guidance v1.0.3], @hookform/resolvers, react-hook-form, Artists(), ConfirmDialog(), FallbackActiveContext (+42 more)
 
 ### Community 58 - "Flower2you Inventory: Compact Architecture Review"
 Cohesion: 0.22
@@ -429,8 +423,8 @@ Cohesion: 0.25
 Nodes (7): กติกาที่ไม่ให้สต็อกหรือเงินจริงผิด, การเห็นความคืบหน้าร่วมกัน, ขั้นตอนที่ต้องได้, จอและธีม, รายชื่อจากฐานข้อมูล, สถานะและยอด, หน้ากลางงานผลิตและการตรวจรับตามโปรเจกต์
 
 ### Community 63 - "useWarehouseData.js"
-Cohesion: 0.14
-Nodes (14): 1. Executive Summary & Egress Budget, 2. Top 5 Ranked Findings & Concrete Zero-Cost Fixes, 3. Network Egress Scenario Comparison, 4. Architectural Target Spec (No Paid Infra / No Cache Tables), Finding 1: Unconditional App Boot Preload Duplication, Finding 2: Unbounded Monolithic Summary RPC Over-fetching, Finding 3: Realtime Stampede: Full Board Refetch on Single Task Event, Finding 4: Silent Auth Token Refresh Triggers Refetch Storms (+6 more)
+Cohesion: 0.15
+Nodes (12): 1. Executive Summary & Egress Budget, 2. Top 5 Ranked Findings & Concrete Zero-Cost Fixes, 3. Network Egress Scenario Comparison, 4. Architectural Target Spec (No Paid Infra / No Cache Tables), Finding 1: Unconditional App Boot Preload Duplication, Finding 2: Unbounded Monolithic Summary RPC Over-fetching, Finding 3: Realtime Stampede: Full Board Refetch on Single Task Event, Finding 4: Silent Auth Token Refresh Triggers Refetch Storms (+4 more)
 
 ### Community 64 - "Product"
 Cohesion: 0.25
@@ -472,17 +466,17 @@ Nodes (11): assert, buttons, data, directLinks, escapeHtml(), fs, options, path 
 Cohesion: 0.15
 Nodes (13): 1. ภาพรวมระบบและยุทธศาสตร์หลัก, 2. ไดอะแกรมสถาปัตยกรรมระบบรวม, 3 เสาหลักเชิงสถาปัตยกรรม (Core Architectural Pillars):, 3. ไดอะแกรมกระแสข้อมูลและการเงิน 4 ขั้นตอน, 4. ผังความสัมพันธ์ฐานข้อมูล, 5. สารบัญโมดูลระบบ 11 วิวหลัก, 7. แผนที่การพัฒนาและสถานะงาน, 8. คู่มือเริ่มงานทันทีสำหรับ Agent ตัวถัดไป (+5 more)
 
-### Community 76 - "react"
-Cohesion: 0.15
-Nodes (12): TONE_CONFIG, BannedUserModal(), formatCountdown(), SharePreviewModal(), PRESETS, SuspendStaffModal(), UNIT_OPTIONS, VenueDetailModal() (+4 more)
+### Community 76 - "UserProfileModal.jsx"
+Cohesion: 0.21
+Nodes (9): BannedUserModal(), formatCountdown(), PasswordResetLinkModal(), compressAvatarImage(), UserProfileModal(), VenueDetailModal(), VenueDirectoryModal(), FOCUSABLE_SELECTOR (+1 more)
 
-### Community 77 - "4. ข้อตกลงและกฎเหล็กประจำตัว (Non-Negotiable Directives)"
-Cohesion: 0.40
-Nodes (5): 2026-11-12 — Compact inventory delivery, 2026-11-13 — Inventory photos, barcode labels and infinite catalog, 2026-11-15 (Late Night) — Unified 3-Zone AppBar / Headline Redesign (Apple / IG / Facebook Style + Strict `≤ 3` Actions Overflow Menu + `16pt` Base Padding), 2026-12-07 — Studio 3D Independent 3-Part Table Customization (Top / Leg / Base Dimensions & Per-Part Materials), 4. ข้อตกลงและกฎเหล็กประจำตัว (Non-Negotiable Directives)
+### Community 77 - "Finance.jsx"
+Cohesion: 0.13
+Nodes (23): Calendar, Calendar(), colorPresets, formatThaiDateBE(), getEventDateObj(), matchesCalendarSearch(), DateFilterControl(), HOURS_24 (+15 more)
 
-### Community 78 - "tutorialMedia.js"
-Cohesion: 0.18
-Nodes (22): inventoryImageUrl(), uploadInventoryImage(), buildIdDriveFileName(), buildRenamedDriveFileName(), compressImageToJpegDataUrl(), EXT_TO_MIME, extractDriveFolderId(), extractFileExtension() (+14 more)
+### Community 78 - "sanitizeUserError"
+Cohesion: 0.09
+Nodes (54): createEmptyBotForm(), DEFAULT_PUSH_EVENTS, getQuotaTheme(), getStaffId(), getStaffLabel(), LINE_PUSH_EVENT_OPTIONS, LineMultiBotManager(), resolvePushEvents() (+46 more)
 
 ### Community 79 - "passwordResetSystem.test.cjs"
 Cohesion: 0.18
@@ -490,40 +484,35 @@ Nodes (11): assert, clone(), createMemoryLocalStorage(), createStaffHarness(), c
 
 ### Community 80 - "Tasks.jsx"
 Cohesion: 0.12
-Nodes (26): [2026-12-16 - พัฒนาระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE Multi-Bot / Discord ครบทั้งระบบ (Flower2U Work Hub Phase 1–6)], DbCombobox(), normalizeOption(), TABLE_CONFIG, formatMoneyTHB(), getStaffDisplayName(), QuickAddTaskModal(), QuickAddTaskModalBody() (+18 more)
+Nodes (31): formatMoneyTHB(), getStaffDisplayName(), QuickAddTaskModal(), QuickAddTaskModalBody(), toIsoOrNull(), formatMoneyTHB(), formatThaiShortDate(), getSourceLabel() (+23 more)
 
 ### Community 81 - "workHubUiSmoke.test.cjs"
 Cohesion: 0.09
 Nodes (14): assert, createMockServices(), dom, esbuild, { JSDOM }, loadComponent(), MOCK_PRODUCTS, MOCK_TASKS (+6 more)
 
-### Community 82 - "UserProfileModal.jsx"
-Cohesion: 0.15
-Nodes (16): @hookform/resolvers, react-hook-form, RECIPIENT_DEFAULTS, STOCK_ADJUST_DEFAULTS, compressAvatarImage(), UserProfileModal(), assetUnitFormSchema, categoryFormSchema (+8 more)
+### Community 82 - "banknoteTextures.js"
+Cohesion: 0.18
+Nodes (19): CakeAcrylicShowcase(), CakeTier(), MoneyCakeMesh(), RolledTopCapInstances(), TierTrimInstances(), BANKNOTE_SPECS, banknoteCanvasCache, buildBanknoteRollCanvas() (+11 more)
 
 ### Community 83 - "studio3d/package.json"
-Cohesion: 0.11
-Nodes (18): mp4-muxer, postprocessing, @react-three/fiber, @react-three/postprocessing, zustand, dexie, lucide-react, react (+10 more)
+Cohesion: 0.05
+Nodes (41): mp4-muxer, postprocessing, @react-three/fiber, @react-three/postprocessing, zustand, dependencies, dexie, lucide-react (+33 more)
 
 ### Community 84 - "Finance.jsx"
-Cohesion: 0.15
-Nodes (26): [2026-11-15 - รื้อระบบคลังสินค้าเป็น 1-Tap Game Backpack ของจริง + กวาดล้าง Mockup นอก Supabase + Auto-Sync การเงินไร้รอยต่อ], RFC-4122, DateFilterControl(), escapeHtml(), FALLBACK_PAYMENT_STATUSES, Finance(), formatCurrency(), formatItemDate() (+18 more)
+Cohesion: 0.25
+Nodes (14): [2026-11-15 - รื้อระบบคลังสินค้าเป็น 1-Tap Game Backpack ของจริง + กวาดล้าง Mockup นอก Supabase + Auto-Sync การเงินไร้รอยต่อ], RFC-4122, buildProjectWithWarehouseExpense(), detectBanknoteDenomination(), deterministicUuidFromSeed(), loadSyncedLedger(), markSyncedInLedger(), matchInventoryItemByText() (+6 more)
 
-### Community 85 - "Settings.jsx"
-Cohesion: 0.13
-Nodes (19): 2026-11-15 (Evening) — Global AppBar Vertical Padding & Height Upgrade Across All 11 Pages + Inventory AppBar & QR Studio Redesign, DEFAULT_FLOWER2U_HUB, clearAllLocalDatabase(), broadcastPermissionsUpdated(), ACTION_PERMISSIONS, colorPresets, DEFAULT_PERMISSION_MATRIX, defaultThemeColors (+11 more)
+### Community 85 - "saveStaffSync"
+Cohesion: 0.26
+Nodes (12): [2026-11-26 - อัปเดตเมนูตามสิทธิ์บทบาทและตำแหน่งพนักงานแบบ Realtime ทันทีไม่ต้องรีเฟรช], broadcastPermissionsUpdated(), broadcastStaffUpdated(), emitLocalSyncMessage(), generateSecureHex(), getStaffAuthEmailCandidates(), resolveStaffAuthEmail(), saveStaffSync() (+4 more)
 
-### Community 86 - "qrLabels.test.cjs"
-Cohesion: 0.20
-Nodes (7): @zxing/library, assert, { RGBLuminanceSource, HybridBinarizer, BinaryBitmap, MultiFormatReader, BarcodeFormat, DecodeHintType }, test, assert, {
-  RGBLuminanceSource,
-  HybridBinarizer,
-  BinaryBitmap,
-  QRCodeReader
-}, test
+### Community 86 - "ref_node_assert"
+Cohesion: 0.10
+Nodes (15): @zxing/library, assert, { RGBLuminanceSource, HybridBinarizer, BinaryBitmap, MultiFormatReader, BarcodeFormat, DecodeHintType }, test, assert, financePath, financeSrc, fs (+7 more)
 
-### Community 87 - "loadWarehouseStock"
-Cohesion: 0.27
-Nodes (9): 2. ขอบเขตกรรมสิทธิ์ไฟล์ (File Ownership & Responsibilities), HistoryAuditView(), cacheCatalogRows(), canonicalFilterKey(), loadWarehouseCashPage(), loadWarehouseChecklists(), loadWarehouseHistory(), loadWarehouseOperations() (+1 more)
+### Community 87 - "PrimitiveMesh.jsx"
+Cohesion: 0.22
+Nodes (15): AcrylicBoxRibbonBow(), ArchFairyCards(), computeFaceCanvasSize(), drawCenteredTextBlock(), drawImageWithFit(), drawLabelOverlay(), PrimitiveMesh(), useLoadedImages() (+7 more)
 
 ### Community 88 - "6. กฎเหล็กและข้อห้ามเด็ดขาดสำหรับ Agent"
 Cohesion: 0.25
@@ -537,77 +526,77 @@ Nodes (8): 1. วิเคราะห์โครงสร้างข้อม
 Cohesion: 0.13
 Nodes (4): @vitejs/plugin-basic-ssl, isPortOpen(), STUDIO3D_MIME_TYPES, waitForPort()
 
-### Community 91 - "studio3d/src/App.jsx"
-Cohesion: 0.15
-Nodes (16): App(), getBomProductionTotal(), isTextInputElement(), NON_TEXT_INPUT_TYPES, sanitizeReturnUrl(), toSafeUserMessage(), useIsMobileViewport(), VALID_STARTER_TEMPLATES (+8 more)
+### Community 91 - "ProjectWorkAssignmentsSection.jsx"
+Cohesion: 0.28
+Nodes (15): createEmptyDraft(), formatMoneyTHB(), formatThaiShortDate(), normalizeStaffEntries(), ProjectWorkAssignmentsSection(), toIsoOrNull(), toLocalDateTimeInput(), claimWorkAssignment() (+7 more)
 
 ### Community 92 - "รายละเอียดการปฏิบัติการแต่ละขั้นตอน:"
 Cohesion: 0.29
 Nodes (7): 7. ลำดับขั้นตอนการปฏิบัติการ (Implementation Roadmap), ขั้นตอนที่ 1: สร้างตารางบน Supabase, ขั้นตอนที่ 2: รันสคริปต์ย้ายข้อมูลเดิม 300 แถว (Data Ingestion), ขั้นตอนที่ 3: สลับหน้าบ้านมาใช้งาน Supabase + IndexedDB (Zero-Egress Mode), ขั้นตอนที่ 4: เพิ่มเมนู "คลังพัสดุ & ยืมคืน" (Inventory & Asset Management), ขั้นตอนที่ 5: ต่อยอดสู่ Fandom Analytics & Business Radar, รายละเอียดการปฏิบัติการแต่ละขั้นตอน:
 
-### Community 93 - "sanitizeUserError"
+### Community 93 - "lineWebhookAndNotifications.test.cjs"
 Cohesion: 0.14
-Nodes (29): createEmptyWebhookForm(), DEFAULT_DISCORD_EVENTS, DISCORD_EVENT_OPTIONS, DiscordWebhookManager(), maskDiscordWebhookUrl(), resolveWebhookEvents(), createEmptyBotForm(), DEFAULT_PUSH_EVENTS (+21 more)
+Nodes (12): assert, createInMemoryAdmin(), createQueryBuilder(), execute(), matchesFilters(), edgeModuleCache, esbuild, importEdgeModule() (+4 more)
 
-### Community 94 - "ProjectProductPickerModal.jsx"
+### Community 94 - "createStaffResetTokenSync"
 Cohesion: 0.22
-Nodes (17): buildItemsConfigForProduct(), DEFAULT_EXPENSE_CATEGORIES, DESTINATION_OPTIONS, formatMoney(), normalizeStaffEntries(), ProjectProductPickerModal(), round2(), toIsoOrNull() (+9 more)
+Nodes (14): verifyResetToken(), consumeStaffResetTokenSync(), createResetError(), createStaffResetTokenSync(), hashResetTokenSha256(), isLocalProfileAdmin(), isResetForbiddenError(), isResetRpcUnavailableError() (+6 more)
 
 ### Community 95 - "CashVaultView.jsx"
-Cohesion: 0.26
-Nodes (9): CashVaultModal(), CashVaultView(), calculateCashRestock(), calculateDenominationTotalValue(), calculateHelperRemaining(), calculateVaultAvailable(), ITEM_TYPES, SUPPORTED_DENOMINATIONS (+1 more)
+Cohesion: 0.21
+Nodes (10): CashVaultModal(), CashVaultView(), calculateCashRestock(), calculateDenominationTotalValue(), calculateHelperRemaining(), calculateVaultAvailable(), isValidDenomination(), ITEM_TYPES (+2 more)
 
 ### Community 96 - "useMobileScrollChrome"
 Cohesion: 0.35
 Nodes (10): createScrollChromeTracker(), reset(), update(), getWindowMaxScroll(), getWindowScrollY(), hasBlockingOverlay(), isEligibleInnerScroller(), isRootScrollTarget() (+2 more)
 
 ### Community 97 - "PricingSummaryModal.jsx"
-Cohesion: 0.22
-Nodes (14): [2026-12-07 (บ่าย) - แก้เปิด Studio 3D บน LAN HTTPS (`:5174`) อัตโนมัติ + จัด Modal ทุกตัวให้อยู่กลางจอบนมือถือ], computeFallbackOverallCm(), copyTextSafe(), formatBaht(), MATERIAL_CATEGORY_BADGES, normalizeBom(), PricingSummaryModal(), RATE_FIELDS (+6 more)
+Cohesion: 0.19
+Nodes (20): [2026-12-07 - ปรับ UX/UI บนมือถือของหน้า Studio 3D Editor และ Modals ให้ไม่ทับซ้อนและจัดวางลงตัว], computeFallbackOverallCm(), copyTextSafe(), formatBaht(), MATERIAL_CATEGORY_BADGES, normalizeBom(), PricingSummaryModal(), RATE_FIELDS (+12 more)
 
-### Community 98 - "stagedBagsService.js"
-Cohesion: 0.43
-Nodes (7): loadStagedBags(), memoryBagsStore, notifyBagsChanged(), removeStagedBag(), saveStagedBagsList(), subscribeStagedBags(), upsertStagedBag()
+### Community 98 - "inventoryWorkflow.test.cjs"
+Cohesion: 0.14
+Nodes (9): assert, dom, esbuild, {JSDOM}, observers, path, React, {render,fireEvent,act,waitFor,cleanup,within,configure} (+1 more)
 
 ### Community 99 - "2. โครงสร้างและลำดับข้อมูลที่ตกลงล่าสุด (Agreed Data Flow & Order)"
-Cohesion: 0.14
-Nodes (9): 1. ข้อมูลสถาปัตยกรรมโปรเจกต์ (Project Snapshot), 2.1 ลำดับการ์ดสรุปยอดด้านบน (Top KPI Cards in FinanceView):, 2.2 ลำดับการ์ดสรุปยอดหน้าวิเคราะห์ (AnalyticsView Summary Cards):, 2.3 ลำดับแถบตัวเลขในบัตรงานและตาราง (Cards, Strips & Modals):, 2.4 โครงสร้างสีที่ผ่านการปรับแต่งแล้ว:, 2. โครงสร้างและลำดับข้อมูลที่ตกลงล่าสุด (Agreed Data Flow & Order), Flower2U - Native Session Memory & Context Ledger, Git Operations (+1 more)
+Cohesion: 0.25
+Nodes (7): 1. ข้อมูลสถาปัตยกรรมโปรเจกต์ (Project Snapshot), 2.1 ลำดับการ์ดสรุปยอดด้านบน (Top KPI Cards in FinanceView):, 2.2 ลำดับการ์ดสรุปยอดหน้าวิเคราะห์ (AnalyticsView Summary Cards):, 2.3 ลำดับแถบตัวเลขในบัตรงานและตาราง (Cards, Strips & Modals):, 2.4 โครงสร้างสีที่ผ่านการปรับแต่งแล้ว:, 2. โครงสร้างและลำดับข้อมูลที่ตกลงล่าสุด (Agreed Data Flow & Order), Flower2U - Native Session Memory & Context Ledger
 
-### Community 100 - "processImageUrl"
-Cohesion: 0.11
-Nodes (45): [2026-12-16 - แก้บั๊กกดดูรูป/สลิปแล้วเด้งไปรูปแรก (`ImageViewer` + ปุ่มสลิปหลายใบใน `Finance`)], ImageViewer(), resolveImageViewerInput(), ModalShell(), buildDefaultValues(), CATEGORY_SUGGESTIONS, EXPENSE_CATEGORY_SUGGESTIONS, formatMoney() (+37 more)
+### Community 100 - "Tutorials.jsx"
+Cohesion: 0.10
+Nodes (40): ModalShell(), buildDefaultValues(), CATEGORY_SUGGESTIONS, EXPENSE_CATEGORY_SUGGESTIONS, formatMoney(), ITEM_TYPE_OPTIONS, makeProductUuid(), ProductFormModal() (+32 more)
 
 ### Community 101 - "surfaceFinishTextures.js"
-Cohesion: 0.07
-Nodes (61): AcrylicBoxRibbonBow(), ArchFairyCards(), computeFaceCanvasSize(), drawCenteredTextBlock(), drawImageWithFit(), drawLabelOverlay(), PrimitiveMesh(), useLoadedImages() (+53 more)
+Cohesion: 0.14
+Nodes (36): applyPlanarCapUVs(), buildCurvedVaseParts(), buildHourglassParts(), buildNordicShelfParts(), buildTableGeometries(), buildTulipParts(), buildTwistedTrayParts(), clamp() (+28 more)
 
 ### Community 102 - "StudioCanvas.jsx"
-Cohesion: 0.12
-Nodes (41): @react-three/drei, three, DimensionGuides(), formatSelectedLabel(), createConeFadeTexture(), LightFixtureMesh(), CakeAcrylicShowcase(), CakeTier() (+33 more)
+Cohesion: 0.13
+Nodes (38): @react-three/drei, three, DimensionGuides(), formatSelectedLabel(), createConeFadeTexture(), LightFixtureMesh(), StudioBadgeSprite(), CameraAndExportController() (+30 more)
 
 ### Community 103 - "useSceneStore"
-Cohesion: 0.11
-Nodes (26): CAMERA_PRESETS, formatBaht(), resolveSafeReturnUrl(), STARTER_TEMPLATES, TopBar(), TRANSFORM_MODES, VenueScenePickerButton(), ASSET_PAYLOAD_KEYS (+18 more)
+Cohesion: 0.06
+Nodes (45): [2026-12-07 (เย็น) - ลดภาระ GPU และแก้ปัญหาเครื่องร้อนบน Mobile & Tablet ใน Studio 3D (`frameloop="demand"` + Baked Shadows + โหมดประหยัดเครื่อง)], App(), getBomProductionTotal(), isTextInputElement(), NON_TEXT_INPUT_TYPES, sanitizeReturnUrl(), toSafeUserMessage(), useIsMobileViewport() (+37 more)
 
 ### Community 104 - "VideoStudioOverlay.jsx"
 Cohesion: 0.09
-Nodes (49): ASPECT_OPTIONS, CINEMATIC_PRESETS, computePreviewAudioGain(), EASING_OPTIONS, formatAudioSize(), formatDurationMinSec(), formatShortSec(), formatTimecode() (+41 more)
+Nodes (47): ASPECT_OPTIONS, CINEMATIC_PRESETS, computePreviewAudioGain(), EASING_OPTIONS, formatAudioSize(), formatDurationMinSec(), formatShortSec(), formatTimecode() (+39 more)
 
 ### Community 105 - "exportStudioImage.js"
 Cohesion: 0.14
-Nodes (27): [2026-12-07 - ปรับ UX/UI บนมือถือของหน้า Studio 3D Editor และ Modals ให้ไม่ทับซ้อนและจัดวางลงตัว], [2026-12-07 (เย็น) - ลดภาระ GPU และแก้ปัญหาเครื่องร้อนบน Mobile & Tablet ใน Studio 3D (`frameloop="demand"` + Baked Shadows + โหมดประหยัดเครื่อง)], computeSceneBoundsMFromObjects(), ExportModal(), FOUR_VIEW_CARDS, QUALITY_OPTIONS, resolveBridgeContext(), EXPORT_ASPECT_RATIOS (+19 more)
+Nodes (28): [2026-12-07 (บ่าย) - แก้เปิด Studio 3D บน LAN HTTPS (`:5174`) อัตโนมัติ + จัด Modal ทุกตัวให้อยู่กลางจอบนมือถือ], computeSceneBoundsMFromObjects(), ExportModal(), FOUR_VIEW_CARDS, QUALITY_OPTIONS, resolveBridgeContext(), EXPORT_ASPECT_RATIOS, captureFourViewShowcase() (+20 more)
 
-### Community 106 - "สถาปัตยกรรมระบบสแกนและพิมพ์ฉลาก QR ครุภัณฑ์ (Plan C — QR Subsystem)"
-Cohesion: 0.13
-Nodes (14): 1. ขอบเขตกรรมสิทธิ์ไฟล์ (File Ownership), 2. รูปแบบ Payload มาตรฐาน (QR Data Format), 3.1 `QrScanner`, 3.2 `QrLabelPrint`, 3. การเชื่อมต่อกับ `src/Inventory.jsx`, 4. สถานะการตรวจสอบความถูกต้อง (Verification Status), Props:, Props: (+6 more)
+### Community 106 - "payrollAndAttendanceSchema.js"
+Cohesion: 0.19
+Nodes (11): advanceFormSchema, advancePayloadSchema, attendanceFormSchema, attendancePayloadSchema, attendanceStatusEnum, dailyWageFormSchema, dailyWagePayloadSchema, voucherSettlementFormSchema (+3 more)
 
 ### Community 107 - "ref_node_path"
-Cohesion: 0.06
-Nodes (23): assert, fs, path, ROOT_DIR, test, assert, financePath, financeSrc (+15 more)
+Cohesion: 0.09
+Nodes (15): assert, fs, path, ROOT_DIR, test, appPath, appSrc, assert (+7 more)
 
 ### Community 108 - "🎨 แผนสเปกและสถาปัตยกรรมระบบ Flower2U Studio 3D (`แผน Studio 3D.md`)"
-Cohesion: 0.09
-Nodes (22): 10. ข้อตกลงและสิ่งที่ยังไม่ทำในรอบแรก (Explicit Deferrals), 1.1 แนวคิด "แยกแอป แต่เชื่อมศูนย์กลางเดียวกัน", 1. ภาพรวมสถาปัตยกรรมระบบ (System Architecture), 2.1 คำตอบตรงไปตรงมา + ข้อเท็จจริงเรื่องโควต้า Google Apps Script, 2.2 สเปกโค้ดต้นแบบ `appscript_studio3d_media.gs` (สคริปต์ชุดที่ 2 แยกเฉพาะกิจ), 2. วิเคราะห์เชิงลึก: การแยก Apps Script ชุดที่ 2 สำหรับดึง/แปลงลิงก์ Google Drive เป็น PNG หลังใส, 3. ระบบพิกัด 3D & ความแม่นยำข้ามเครื่อง (World Coordinates & Cross-Device Parity), 4. คลังวัตถุแบบอิสระ (Unified Modular Object Catalog) (+14 more)
+Cohesion: 0.07
+Nodes (28): 10. ข้อตกลงและสิ่งที่ยังไม่ทำในรอบแรก (Explicit Deferrals), 1.1 แนวคิด "แยกแอป แต่เชื่อมศูนย์กลางเดียวกัน", 1. ภาพรวมสถาปัตยกรรมระบบ (System Architecture), 2.1 คำตอบตรงไปตรงมา + ข้อเท็จจริงเรื่องโควต้า Google Apps Script, 2.2 สเปกโค้ดต้นแบบ `appscript_studio3d_media.gs` (สคริปต์ชุดที่ 2 แยกเฉพาะกิจ), 2. วิเคราะห์เชิงลึก: การแยก Apps Script ชุดที่ 2 สำหรับดึง/แปลงลิงก์ Google Drive เป็น PNG หลังใส, 3. ระบบพิกัด 3D & ความแม่นยำข้ามเครื่อง (World Coordinates & Cross-Device Parity), 4. คลังวัตถุแบบอิสระ (Unified Modular Object Catalog) (+20 more)
 
 ### Community 109 - "pngContourTracer.js"
 Cohesion: 0.16
@@ -617,77 +606,73 @@ Nodes (25): BoardStand(), createBacklitGlowTexture(), PngBoardMesh(), BOARD_MATE
 Cohesion: 0.07
 Nodes (83): [2026-12-06 - แก้ต้นเหตุจริงรูปตัวอย่างไม่ขึ้น (`.env.local` ซ้ำคีย์ + `studioCloudConfig`) และป้องกันชื่อ/เมตาข้อมูลข้ามงาน (`importSceneJson` + `duplicateStudio3DScene`)], [2026-12-06 - แก้บั๊กกดบันทึกงานเดิมแล้วสร้างงานใหม่ซ้ำ + แก้ช่องค้นหา `DbCombobox` กระพริบไม่หยุด + แก้รูปตัวอย่างไม่ขึ้นและถ่ายมุมหน้าตรง], [2026-12-17 - อัปเกรดการอัปโหลดไฟล์ขึ้น Google Drive เป็น Direct Binary ไม่แปลง Base64 + ตั้งชื่อไฟล์ตาม ID อัตโนมัติ (ครบทั้งโปรเจกต์รวม Studio 3D)], base64ToBlob(), blobToDataUrl(), buildAudioFile(), buildDriveDisplayUrl(), bytesToHex() (+75 more)
 
-### Community 111 - "TaskDetailModal.jsx"
-Cohesion: 0.10
-Nodes (43): EMPTY_BADGE, getDeadlineBadgeClass(), getTodayYmd(), HomeWorkSummaryCard(), parseDeadlineMs(), createEmptyDraft(), formatMoneyTHB(), formatThaiShortDate() (+35 more)
+### Community 111 - "workHubMath.js"
+Cohesion: 0.13
+Nodes (25): EMPTY_BADGE, getDeadlineBadgeClass(), getTodayYmd(), HomeWorkSummaryCard(), parseDeadlineMs(), formatMoneyTHB(), formatShortThaiDate(), resolveStaffDisplay() (+17 more)
 
 ### Community 112 - "🌸 แผนพัฒนาระบบมอบหมายงาน คลังวิธีทำ และแจ้งเตือน LINE/Discord — Flower2U Work Hub (`แผนพัฒนาระบบมอบหมายงานและคลังวิธีทำ.md`)"
-Cohesion: 0.08
-Nodes (25): 1.1 สถาปัตยกรรมภาพรวม (High-Level Architecture), 1.2 วงจรสถานะใบงาน (Task State Machine — 9 สถานะ), 1.3 ตารางกติกาแต่ละสถานะ (State Rules, Financial & Payroll Mapping), 1. ภาพรวมระบบ & เวิร์กโฟลว์หลัก (System Architecture & End-to-End Flow), 2.1 จุดเชื่อมกับตารางเดิมในระบบ (Verified Repo Schema), 2.3 Postgres RPCs และ Triggers สำคัญ (Server-Enforced Integrity), 2.4 กฎคุม Supabase Egress (Zero-Egress Budget), 2. การออกแบบฐานข้อมูล ความปลอดภัย และ Zero-Egress (Database Schema, RLS & RPCs) (+17 more)
+Cohesion: 0.09
+Nodes (21): 1.1 สถาปัตยกรรมภาพรวม (High-Level Architecture), 1.2 วงจรสถานะใบงาน (Task State Machine — 9 สถานะ), 1.3 ตารางกติกาแต่ละสถานะ (State Rules, Financial & Payroll Mapping), 1. ภาพรวมระบบ & เวิร์กโฟลว์หลัก (System Architecture & End-to-End Flow), 4.1 LINE Multi-Bot: ข้อจำกัดจริงและวิธีออกแบบให้ไม่กินโควต้า 300/เดือน, 4.2 Discord Webhook Rich Embeds (ผู้บริหาร & หัวหน้างาน — ฟรีไม่จำกัด), 4.3 Google Drive Resumable Video Upload (`appscript_drive_uploader.gs` Upgrade), 4. สถาปัตยกรรม LINE Multi-Bot, Discord และ Google Drive Resumable Video Upload (+13 more)
 
 ### Community 113 - "floralProcedural.js"
-Cohesion: 0.19
-Nodes (13): _color, _dir, directionToEuler(), _euler, generateFloralInstances(), geometryCache, jitterColorHex(), mulberry32() (+5 more)
+Cohesion: 0.11
+Nodes (34): fitGlbToBounds(), FloralClusterMesh(), InstancedBotanicalLayer(), _color, createCarnationGeometry(), createCuppedPetal(), createHydrangeaFloret(), createHydrangeaGeometry() (+26 more)
 
 ### Community 114 - "VenueBackdropMesh.jsx"
 Cohesion: 0.14
 Nodes (21): BALLROOM_BACK_PILASTER_X, BALLROOM_CHANDELIER_COORDS, BALLROOM_SIDE_PILASTER_Z, createSeededRandom(), drawBallroomCarpet(), drawGalleryMicrocement(), drawMallTerrazzo(), FLOOR_MATERIAL_SPECS (+13 more)
 
 ### Community 115 - "productService.js"
-Cohesion: 0.24
-Nodes (13): advanceProductsSyncMeta(), applyProductRealtimePayload(), deleteProduct(), dispatchProductsUpdated(), formatZodIssues(), getProductById(), isMissingTableError(), loadProductsLocalFirst() (+5 more)
+Cohesion: 0.18
+Nodes (18): advanceProductsSyncMeta(), applyProductRealtimePayload(), deleteProduct(), dispatchProductsUpdated(), formatZodIssues(), getProductById(), isMissingTableError(), makeUuid() (+10 more)
 
-### Community 116 - "StatusDropdown"
-Cohesion: 0.31
-Nodes (11): [2026-11-16 - กะเช้ามืด (Mobile Magnifying Glass Deferred Filter + Universal Clear `[✕]` + View-Only Modal Lock + DB-Backed `<DbCombobox />`)], [2026-12-01 - ระบบคิดค่าจ้างทีมช่วยงาน & พาร์ทไทม์ครบวงจร (`HelperPayroll`) + บังคับใช้สิทธิ์บทบาทกำหนดเอง (`Action Permissions`) ทั้งระบบ], deriveDotColor(), StatusDropdown(), Toast(), AddAssetUnitModal(), AddRecipientModal(), CategoryManageModal() (+3 more)
+### Community 116 - "inventoryFullPreview.test.cjs"
+Cohesion: 0.17
+Nodes (8): assert, dom, esbuild, { JSDOM }, path, React, { render, fireEvent, waitFor, act, cleanup, within }, { test }
 
 ### Community 117 - "studio3dService.js"
-Cohesion: 0.21
-Nodes (19): [2026-12-06 - เพิ่ม Modal สร้างแบบงาน 3D ใหม่ + แก้ปุ่มล้างตัวกรองซ้ำ + แก้ Proxy `/studio-3d-app/` วนกลับเว็บหลัก + ใช้ Favicon เดียวกับเว็บหลัก], buildStudio3DEditorUrl(), computeNextSceneCode(), createInitialStudio3DScene(), deleteStudio3DSceneSafe(), duplicateStudio3DScene(), extractDriveFolderId(), getSupabaseClient() (+11 more)
+Cohesion: 0.19
+Nodes (20): [2026-12-06 - เพิ่ม Modal สร้างแบบงาน 3D ใหม่ + แก้ปุ่มล้างตัวกรองซ้ำ + แก้ Proxy `/studio-3d-app/` วนกลับเว็บหลัก + ใช้ Favicon เดียวกับเว็บหลัก], buildStudio3DEditorUrl(), computeNextSceneCode(), createInitialStudio3DScene(), deleteStudio3DSceneSafe(), duplicateStudio3DScene(), extractDriveFolderId(), formatNumberTh() (+12 more)
 
-### Community 118 - "Studio3DDetailModal.jsx"
-Cohesion: 0.29
-Nodes (13): BANKNOTE_DENOMS, copyTextToClipboard(), deriveProductionSubtotals(), extractBanknoteBreakdown(), formatDecimal(), formatItemQtyOrArea(), formatItemSize(), formatThb() (+5 more)
+### Community 118 - "inventoryUi.test.cjs"
+Cohesion: 0.18
+Nodes (10): assert, esbuild, fs, loadJsxComponent(), path, React, ReactDOMServer, root (+2 more)
 
 ### Community 119 - "imageViewerIndex.test.cjs"
 Cohesion: 0.12
 Nodes (14): appPath, appSrc, assert, financePath, financeSrc, fs, imageViewerPath, imageViewerSrc (+6 more)
 
 ### Community 120 - "db.js"
-Cohesion: 0.26
-Nodes (14): advanceTutorialsSyncMeta(), applyTutorialRealtimePayload(), deleteTutorial(), dispatchTutorialsUpdated(), formatZodIssues(), getTutorialById(), isMissingTableError(), isMissingTutorialColumnError() (+6 more)
+Cohesion: 0.27
+Nodes (13): advanceTutorialsSyncMeta(), applyTutorialRealtimePayload(), dispatchTutorialsUpdated(), formatZodIssues(), getTutorialById(), isMissingTableError(), isMissingTutorialColumnError(), loadTutorialsLocalFirst() (+5 more)
 
-### Community 121 - "dependencies"
-Cohesion: 0.15
-Nodes (13): dependencies, dexie, lucide-react, mp4-muxer, postprocessing, react, react-dom, @react-three/drei (+5 more)
+### Community 121 - "README.md"
+Cohesion: 0.20
+Nodes (6): Git Operations, Workspace Rules & Git Deployment Policy, 🌸 Flower2U (Flower2you), 🛠️ การติดตั้งและรันระบบ (Quickstart), 🚀 จุดเด่นของระบบ (Key Features), 📌 เอกสารสำคัญสำหรับนักพัฒนาและ AI Agent
 
-### Community 122 - "Studio3DHub.jsx"
-Cohesion: 0.24
-Nodes (14): 2026-12-06 — Studio 3D Hub UX/UI Overhaul, Searchable Newest-First Project Filter, Optical `Studio3DIcon` & 5 Procedural 3D Tables with PBR Textures, compareProjectsNewestFirst(), extractProjectSortNumber(), extractProjectSortTime(), Studio3DIcon(), CreateStudio3DModal(), QUICK_TAGS, STARTER_TEMPLATES (+6 more)
+### Community 122 - "DbCombobox"
+Cohesion: 0.13
+Nodes (31): 2026-12-06 — Studio 3D Hub UX/UI Overhaul, Searchable Newest-First Project Filter, Optical `Studio3DIcon` & 5 Procedural 3D Tables with PBR Textures, [2026-12-06 - ดำเนินการ Flower2U Studio 3D ครบ Phase 4 → Phase 5 → Phase 6 สมบูรณ์ 100%], [2026-12-06 - เปลี่ยน Dropdown ทั้งหมดของ Studio 3D Hub & Modals เป็นคอมโพเนนต์ของเว็บหลัก (`DbCombobox` & `StatusDropdown`)], compareProjectsNewestFirst(), DbCombobox(), extractProjectSortNumber(), extractProjectSortTime(), normalizeOption() (+23 more)
 
-### Community 123 - "FloralClusterMesh.jsx"
-Cohesion: 0.31
-Nodes (11): fitGlbToBounds(), FloralClusterMesh(), InstancedBotanicalLayer(), getFloralGeometries(), applyColorsToGlb(), classifyAndCloneMaterials(), disposeMaterialAndTextures(), disposeObject3D() (+3 more)
+### Community 123 - "inventoryComponents.test.cjs"
+Cohesion: 0.20
+Nodes (8): assert, dom, esbuild, { JSDOM }, path, React, { render, fireEvent, act }, test
 
-### Community 124 - "studio3dChecklistSync.js"
-Cohesion: 0.30
-Nodes (13): BANKNOTE_DENOMINATIONS, buildItemNotes(), buildStudio3DChecklistItemsFromSummary(), collectSanitizedUrls(), extractBanknotesByDenom(), getStudio3DMatchKeys(), isItemReadyStatus(), isStudio3DItem() (+5 more)
+### Community 124 - "5. Security Assessment & Base Table Hardening"
+Cohesion: 0.33
+Nodes (6): 5.1 Direct REST Table Write Bypass Lockdown (`inventory_items`, `asset_units`, Legacy Tables), 5.2 Legacy Banknote Privacy & Restrictive RLS Architecture, 5.3 Anti-Privilege Escalation Triggers, 5.4 Backend Review Corrections & Hardened Invariants (Supervisor Audit Fixes), 5. Security Assessment & Base Table Hardening, saveAssetUnitSync()
 
-### Community 125 - "PersistentPage.jsx"
-Cohesion: 0.21
-Nodes (10): [2026-11-15 - กะค่ำ (Mobile Navbar Profile Popover + Global Header Search/Filter Portal + 5mm Retail-Style Micro QR/Barcode Stickers)], [2026-12-16 - ปรับระบบค้นหาข้ามทุกเดือนโดยไม่อ้างอิงช่วงวันที่ให้เหมือนกันทุกหน้า (`Plans`, `Finance`, `Analytics`, `Calendar`)], Analytics(), DonutChart(), MemoizedPersistentPage, PageActiveContext, PageRouteSkeleton(), PersistentPage() (+2 more)
+### Community 125 - "eslint.config.js"
+Cohesion: 0.33
+Nodes (5): eslint, @eslint/js, eslint-plugin-react-hooks, eslint-plugin-react-refresh, globals
 
 ### Community 126 - "3. การผูก API ฝั่ง Backend (`warehouseService.js`)"
-Cohesion: 0.18
-Nodes (10): 1. ภาพรวมสถาปัตยกรรม (Architecture Overview), 3.1 การเบิกจ่ายแบบอะตอมิก (Atomic Mixed Cart), 3.2 การปรับปรุงยอดสต็อกและการเพิ่มพัสดุ, 3.3 ทะเบียนผู้รับและทีม, 3.4 การจัดการเงินสดสำรอง (Petty Cash Vault), 3.5 ประวัติการเคลื่อนไหว, 3. การผูก API ฝั่ง Backend (`warehouseService.js`), 4. มาตรการด้าน UI & การเข้าถึง (Accessibility & Directives) (+2 more)
+Cohesion: 0.10
+Nodes (18): 2026-11-12 — Compact inventory delivery, 2026-11-13 — Inventory photos, barcode labels and infinite catalog, 2026-11-15 — Game-Style Inventory Backpack, 1-Modal Hub, Shopping-Cart Staged Bags & Seamless Finance ↔ Inventory Sync, 2026-11-15 (Late Night) — Unified 3-Zone AppBar / Headline Redesign (Apple / IG / Facebook Style + Strict `≤ 3` Actions Overflow Menu + `16pt` Base Padding), 2026-12-07 — Studio 3D Independent 3-Part Table Customization (Top / Leg / Base Dimensions & Per-Part Materials), 4. ข้อตกลงและกฎเหล็กประจำตัว (Non-Negotiable Directives), 1. ภาพรวมสถาปัตยกรรม (Architecture Overview), 3.1 การเบิกจ่ายแบบอะตอมิก (Atomic Mixed Cart) (+10 more)
 
-### Community 127 - "mergeGeometries"
-Cohesion: 0.38
-Nodes (10): createCarnationGeometry(), createCuppedPetal(), createHydrangeaFloret(), createHydrangeaGeometry(), createLeafBlade(), createLeafSprigGeometry(), createRoseGeometry(), getCachedBaseGeometry() (+2 more)
-
-### Community 128 - "saveSettingsToSupabase"
-Cohesion: 0.31
-Nodes (9): [2026-11-23 - แก้บั๊กบันทึกโฟลเดอร์ Google Drive (จัดเก็บไฟล์) ในหน้าตั้งค่าแล้วลิงก์หาย], extractGoogleDriveFolderId(), isMissingPaymentStatusesColumnError(), isMissingRoleWorkHubColumnError(), isMissingStaffBanColumnError(), isMissingStudio3DSettingsColumnError(), loadSettingsFromSupabase(), saveSettingsToSupabase() (+1 more)
+### Community 128 - "getActiveClient"
+Cohesion: 0.12
+Nodes (27): [2026-11-24 - Zero-Knowledge Staff Password Reset Link + QR System (`?reset_token=rst_...`), Anping Sidebar Engine (`80px` <-> `256px`), Cross-Device Sync & Zero-Egress Hardening], [2026-11-24 - แก้ Modal ซ้อนใต้ Header/Sidebar ทั้งระบบ + ถอด `database_scripts/` และ Hardcoded APIs ออกจาก Git], getActiveClient(), allocateNextProjectCodeSync(), broadcastRecordDeleted(), deleteArtistSync(), deleteAssetUnitSync(), deleteCustomerSync() (+19 more)
 
 ### Community 129 - "CatalogPolygonPreview.jsx"
 Cohesion: 0.35
@@ -705,29 +690,9 @@ Nodes (10): assert, clone(), createHarness(), fs, makeStore(), path, { pathToFil
 Cohesion: 0.20
 Nodes (7): InventoryFullPreview(), activities, categories, client, items, people, units
 
-### Community 133 - "warehouseService.test.cjs"
-Cohesion: 0.22
-Nodes (7): assert, fs, now(), path, root, { test }, vm
-
 ### Community 134 - "studio3dIntegration.test.cjs"
 Cohesion: 0.20
 Nodes (8): assert, assertPermissionMatrixHasStudio3D(), extractBlock(), fs, path, { pathToFileURL }, ROOT, test
-
-### Community 135 - "9. แผนการพัฒนาแบบแบ่งเฟส (6 Phases)"
-Cohesion: 0.29
-Nodes (7): 9. แผนการพัฒนาแบบแบ่งเฟส (6 Phases), Phase 1: ขึ้นโครงโปรเจกต์ `Studio3D` + Core 3D Viewport + PNG-to-3D Die-Cut Engine, Phase 2: ตัวสร้างเค้กโฟม/เค้กเงิน (`Money Cake Builder`) & คลังดอกไม้ 3D เปลี่ยนสีได้, Phase 3: Multi-Device UX (PC / iPad / Mobile) + เส้นบอกขนาด + Export ภาพ & สรุปราคา, Phase 4: แยก Google Apps Script ชุดที่ 2 (`Studio 3D Media Reader`) + IndexedDB Cache + Supabase Zero-Egress Sync, Phase 5: หน้าศูนย์รวม `สตูดิโอ 3D` + Detail Modal ใน Flower2U (Sidebar ซ้าย + Bottom Nav ล่าง + Settings), Phase 6: End-to-End Verification & Real-World Stress Test
-
-### Community 136 - "devDependencies"
-Cohesion: 0.40
-Nodes (5): devDependencies, tailwindcss, @tailwindcss/postcss, vite, @vitejs/plugin-react
-
-### Community 137 - "scripts"
-Cohesion: 0.40
-Nodes (5): scripts, build, dev, preview, test
-
-### Community 138 - "modalCloseGuard.test.cjs"
-Cohesion: 0.20
-Nodes (7): assert, fs, { loadProductionComponent }, path, React, { render, fireEvent, act, cleanup }, { test, afterEach }
 
 ### Community 139 - "projectChecklistSystem.test.cjs"
 Cohesion: 0.22
@@ -738,8 +703,8 @@ Cohesion: 0.22
 Nodes (9): assert, createSyncHarness(), fs, makeStore(), path, { pathToFileURL }, root, { test } (+1 more)
 
 ### Community 141 - "studio3dNumberStepper.test.cjs"
-Cohesion: 0.20
-Nodes (8): assert, esbuild, path, React, { render, fireEvent, cleanup }, renderControlledStepper(), Harness(), test
+Cohesion: 0.18
+Nodes (9): @testing-library/react, assert, esbuild, path, React, { render, fireEvent, cleanup }, renderControlledStepper(), Harness() (+1 more)
 
 ### Community 142 - "2.2 ตารางใหม่ 8 ตาราง & คอลัมน์ที่เพิ่มบน `public.roles`"
 Cohesion: 0.22
@@ -755,23 +720,23 @@ Nodes (6): assert, fs, path, { pathToFileURL }, root, { test }
 
 ## Knowledge Gaps
 - **26 isolated node(s):** `@supabase/supabase-js`, `dexie`, `lucide-react`, `react`, `react-dom` (+21 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1237 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1240 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **6 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `getActiveClient()` connect `productionService.js` to `saveSettingsToSupabase`, `syncService.js`, `ProjectChecklistModal.jsx`, `fetchProjectDetailOnDemand`, `HelperPayrollView.jsx`, `3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)`, `Staff.jsx`, `Inventory.jsx`, `Tasks.jsx`, `createIssue`, `productService.js`, `Quotations`, `App.jsx`, `Settings.jsx`, `loadWarehouseStock`, `Artists.jsx`, `useWarehouseData.js`?**
-  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+- **Why does `3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)` connect `3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)` to `getActiveClient`, `syncService.js`, `ImageViewer`, `workAssignmentService.js`, `Inventory.jsx`, `syncService.test.cjs`, `fetchProjectDetailOnDemand`, `studioCatalog.js`, `Staff.jsx`, `IssueCartDrawer.jsx`, `warehouseService.js`, `Quotations`, `Home.jsx`, `stagedBagsService.js`, `ref_react`, `Finance.jsx`, `saveStaffSync`, `PricingSummaryModal.jsx`, `2. โครงสร้างและลำดับข้อมูลที่ตกลงล่าสุด (Agreed Data Flow & Order)`, `useSceneStore`, `exportStudioImage.js`, `sceneSyncService.js`, `studio3dService.js`, `DbCombobox`?**
+  _High betweenness centrality (0.049) - this node is a cross-community bridge._
 - **What connects `@supabase/supabase-js`, `dexie`, `lucide-react` to the rest of the system?**
   _26 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `package.json` be split into smaller, more focused modules?**
-  _Cohesion score 0.07586206896551724 - nodes in this community are weakly interconnected._
-- **Why does `three` connect `StudioCanvas.jsx` to `surfaceFinishTextures.js`, `VideoStudioOverlay.jsx`, `exportStudioImage.js`, `pngContourTracer.js`, `floralProcedural.js`, `VenueBackdropMesh.jsx`, `studio3d/package.json`, `FloralClusterMesh.jsx`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+  _Cohesion score 0.08333333333333333 - nodes in this community are weakly interconnected._
+- **Why does `4. Frontend Service API (`src/services/warehouseService.js`)` connect `4. Frontend Service API (`src/services/warehouseService.js`)` to `4.1 Summary & Projection Loaders`, `4.4 Tool Custody, Returns & Handovers`, `4.6 Cash Operations (Strict RBAC)`, `Inventory Plan C — Backend Architecture & UI API Handoff`, `4.5 Item Metadata & Categories CRUD`?**
+  _High betweenness centrality (0.036) - this node is a cross-community bridge._
 - **Should `syncService.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.0379746835443038 - nodes in this community are weakly interconnected._
-- **Why does `3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)` connect `3. ประวัติการทำงานและข้อตกลงล่าสุด (Session History)` to `saveSettingsToSupabase`, `syncService.js`, `ProjectChecklistModal.jsx`, `ImageViewer`, `HelperPayrollView.jsx`, `workAssignmentService.js`, `Inventory.jsx`, `fetchProjectDetailOnDemand`, `studioCatalog.js`, `ModernDateTimePicker`, `createIssue`, `Quotations`, `Artists.jsx`, `Tasks.jsx`, `Finance.jsx`, `PricingSummaryModal.jsx`, `2. โครงสร้างและลำดับข้อมูลที่ตกลงล่าสุด (Agreed Data Flow & Order)`, `processImageUrl`, `exportStudioImage.js`, `sceneSyncService.js`, `StatusDropdown`, `studio3dService.js`, `PersistentPage.jsx`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
-- **Should `ProjectChecklistModal.jsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.060240963855421686 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.03720238095238095 - nodes in this community are weakly interconnected._
+- **Why does `createIssue()` connect `warehouseService.js` to `ProjectChecklistModal.jsx`, `4. Frontend Service API (`src/services/warehouseService.js`)`, `Inventory.jsx`?**
+  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+- **Should `StaffAttendanceTab.jsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.125 - nodes in this community are weakly interconnected._

@@ -87,7 +87,7 @@ export function ModalShell({
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-3.5 sm:py-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] px-4 sm:px-6 py-3.5 sm:py-4">
           {children}
         </div>
 

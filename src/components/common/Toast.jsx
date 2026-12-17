@@ -33,7 +33,7 @@ const TONE_CONFIG = {
   }
 };
 
-const Toast = ({ message, type, onClose, zIndex = 150 }) => {
+const Toast = ({ message, type, onClose, zIndex = 400 }) => {
   const onCloseRef = useRef(onClose);
   const remainingRef = useRef(3000);
   const startedAtRef = useRef(0);

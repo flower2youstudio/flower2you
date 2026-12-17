@@ -1,5 +1,6 @@
-import { getSupabaseAdmin, getAppPublicUrl } from '../../_lib/supabaseAdmin.js';
-import { verifyLineSignature, readRawBody } from '../../_lib/lineCrypto.js';
+import { corsPreflightResponse, jsonResponse } from '../_shared/cors.ts';
+import { getSupabaseAdmin, getAppPublicUrl } from '../_shared/supabaseAdmin.ts';
+import { verifyLineSignature } from '../_shared/lineCrypto.ts';
 import {
   attachQuickReply,
   buildQuickReplyMenu,
@@ -8,14 +9,8 @@ import {
   buildSubmittedReviewFlex,
   buildTaskCarousel,
   buildWalletSummaryFlex,
-} from '../../_lib/lineFlexBuilder.js';
-import { buildTaskEventEmbed } from '../../_lib/discordBuilder.js';
-
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
+} from '../_shared/lineFlexBuilder.ts';
+import { buildTaskEventEmbed } from '../_shared/discordBuilder.ts';
 
 const LINE_REPLY_ENDPOINT = 'https://api.line.me/v2/bot/message/reply';
 
@@ -41,41 +36,28 @@ const DISCORD_WEBHOOK_SELECT = 'id,name,webhook_url,events,is_active';
 const ACCOUNT_LINK_REGEX = /^ผูกบัญชี\s+([A-Za-z0-9]{6})$/i;
 const CHAT_ID_COMMAND_REGEX = /^\/?(chatid|chat_id|id)$/i;
 
-function sendJson(res, statusCode, payload) {
-  if (typeof res.status === 'function' && typeof res.json === 'function') {
-    return res.status(statusCode).json(payload);
-  }
-  res.statusCode = statusCode;
-  if (typeof res.setHeader === 'function') {
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  }
-  res.end(JSON.stringify(payload));
-  return res;
-}
-
-function getHeader(req, name) {
-  const headers = req?.headers || {};
-  const lower = name.toLowerCase();
-  for (const [key, val] of Object.entries(headers)) {
-    if (key.toLowerCase() === lower) {
-      return Array.isArray(val) ? val[0] : val;
+function resolveBotId(req: Request): string {
+  let url: URL;
+  try {
+    url = new URL(req.url);
+  } catch {
+    try {
+      url = new URL(String(req.url || ''), 'http://localhost');
+    } catch {
+      return '';
     }
   }
-  return '';
-}
 
-function resolveBotId(req) {
-  const fromQuery = req?.query?.botId;
-  if (Array.isArray(fromQuery) && fromQuery[0]) {
-    return String(fromQuery[0]).trim();
-  }
-  if (typeof fromQuery === 'string' && fromQuery.trim()) {
+  const fromQuery = url.searchParams.get('botId');
+  if (fromQuery && fromQuery.trim()) {
     return fromQuery.trim();
   }
 
-  const rawUrl = String(req?.url || '');
-  const pathname = rawUrl.split('?')[0].replace(/\/+$/, '');
-  const match = pathname.match(/\/api\/line\/webhook\/([^/]+)$/i);
+  const pathname = url.pathname.replace(/\/+$/, '');
+  const match =
+    pathname.match(/\/line-webhook\/([^/]+)$/i) ||
+    pathname.match(/\/api\/line\/webhook\/([^/]+)$/i);
+
   if (match && match[1]) {
     try {
       return decodeURIComponent(match[1]).trim();
@@ -86,7 +68,7 @@ function resolveBotId(req) {
   return '';
 }
 
-function getCurrentYearMonth(nowDate = new Date()) {
+function getCurrentYearMonth(nowDate: Date = new Date()): string {
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Bangkok',
@@ -104,12 +86,12 @@ function getCurrentYearMonth(nowDate = new Date()) {
   return nowDate.toISOString().slice(0, 7);
 }
 
-function getStaffDisplayName(staff) {
+function getStaffDisplayName(staff: any): string {
   if (!staff) return '';
   return String(staff.nickname || staff.full_name || staff.username || '').trim();
 }
 
-function withQuickReply(message) {
+function withQuickReply(message: any) {
   if (!message || typeof message !== 'object') {
     return buildQuickReplyMenu();
   }
@@ -119,7 +101,17 @@ function withQuickReply(message) {
   return attachQuickReply(message);
 }
 
-async function sendLineReply({ fetchImpl, channelAccessToken, replyToken, messages }) {
+async function sendLineReply({
+  fetchImpl,
+  channelAccessToken,
+  replyToken,
+  messages,
+}: {
+  fetchImpl: typeof fetch;
+  channelAccessToken: string;
+  replyToken: string;
+  messages: any;
+}) {
   if (!replyToken || !channelAccessToken) {
     return { ok: false, error: 'Missing replyToken or bot credentials' };
   }
@@ -150,7 +142,7 @@ async function sendLineReply({ fetchImpl, channelAccessToken, replyToken, messag
   }
 }
 
-async function writeNotificationLog(admin, entry) {
+async function writeNotificationLog(admin: any, entry: Record<string, any>) {
   try {
     await admin.from('notification_logs').insert({
       channel: entry.channel,
@@ -166,7 +158,7 @@ async function writeNotificationLog(admin, entry) {
   }
 }
 
-async function fetchTaskSummary(admin, assignmentId) {
+async function fetchTaskSummary(admin: any, assignmentId: string) {
   if (!assignmentId) return null;
   const query = admin
     .from('work_assignments')
@@ -177,7 +169,7 @@ async function fetchTaskSummary(admin, assignmentId) {
   return data || null;
 }
 
-async function fetchStaffSummary(admin, staffId) {
+async function fetchStaffSummary(admin: any, staffId: string) {
   if (!staffId) return null;
   const query = admin.from('staff_users').select(STAFF_SUMMARY_SELECT).eq('id', staffId);
   const { data } =
@@ -193,6 +185,14 @@ async function forwardDiscordEvent({
   staff,
   note = '',
   appUrl,
+}: {
+  admin: any;
+  fetchImpl: typeof fetch;
+  eventType: string;
+  task: any;
+  staff: any;
+  note?: string;
+  appUrl: string;
 }) {
   try {
     const { data: webhooks, error } = await admin
@@ -262,6 +262,14 @@ async function handleAccountLink({
   replyToken,
   code,
   nowDate,
+}: {
+  admin: any;
+  fetchImpl: typeof fetch;
+  bot: any;
+  lineUserId: string;
+  replyToken: string;
+  code: string;
+  nowDate: Date;
 }) {
   const normalizedCode = String(code || '').trim().toUpperCase();
   const nowIso = nowDate.toISOString();
@@ -359,6 +367,13 @@ async function handlePostbackEvent({
   binding,
   event,
   appUrl,
+}: {
+  admin: any;
+  fetchImpl: typeof fetch;
+  bot: any;
+  binding: any;
+  event: any;
+  appUrl: string;
 }) {
   const replyToken = event?.replyToken;
   const params = new URLSearchParams(String(event?.postback?.data || ''));
@@ -479,8 +494,8 @@ async function handlePostbackEvent({
     }
 
     const task = (await fetchTaskSummary(admin, assignmentId)) || { id: assignmentId };
-    let replyMessage;
-    let discordEventType;
+    let replyMessage: any;
+    let discordEventType: string;
 
     if (action === 'accept') {
       replyMessage = buildClaimSuccessFlex(task, appUrl);
@@ -549,9 +564,18 @@ async function handleThaiTextCommand({
   replyToken,
   appUrl,
   nowDate,
+}: {
+  admin: any;
+  fetchImpl: typeof fetch;
+  bot: any;
+  binding: any;
+  text: string;
+  replyToken: string;
+  appUrl: string;
+  nowDate: Date;
 }) {
   const cmd = String(text || '').trim();
-  let replyMessage = null;
+  let replyMessage: any = null;
   let eventType = 'menu';
 
   if (cmd === 'งานใหม่' || cmd === 'งานว่าง') {
@@ -577,8 +601,8 @@ async function handleThaiTextCommand({
 
     const openTasks = Array.isArray(openRes?.data) ? openRes.data : [];
     const assignedTasks = Array.isArray(assignedRes?.data) ? assignedRes.data : [];
-    const seen = new Set();
-    const combined = [];
+    const seen = new Set<string>();
+    const combined: any[] = [];
     for (const item of [...openTasks, ...assignedTasks]) {
       if (!item?.id || seen.has(item.id) || item.is_voided) continue;
       seen.add(item.id);
@@ -598,7 +622,7 @@ async function handleThaiTextCommand({
       .order('deadline_at', { ascending: true })
       .limit(12);
 
-    const tasks = (Array.isArray(data) ? data : []).filter((item) => !item?.is_voided).slice(0, 12);
+    const tasks = (Array.isArray(data) ? data : []).filter((item: any) => !item?.is_voided).slice(0, 12);
     replyMessage = buildTaskCarousel(tasks, 'active', appUrl);
   } else if (cmd === 'แก้ไข' || cmd === 'งานแก้') {
     eventType = 'cmd_revision_tasks';
@@ -611,7 +635,7 @@ async function handleThaiTextCommand({
       .order('deadline_at', { ascending: true })
       .limit(12);
 
-    const tasks = (Array.isArray(data) ? data : []).filter((item) => !item?.is_voided).slice(0, 12);
+    const tasks = (Array.isArray(data) ? data : []).filter((item: any) => !item?.is_voided).slice(0, 12);
     replyMessage = buildTaskCarousel(tasks, 'revision', appUrl);
   } else if (cmd === 'รอจ่าย' || cmd === 'ยอดเงิน' || cmd === 'ค่าจ้าง') {
     eventType = 'cmd_wallet_summary';
@@ -668,7 +692,7 @@ async function handleThaiTextCommand({
       .order('deadline_at', { ascending: true })
       .limit(12);
 
-    const activeTasks = (Array.isArray(data) ? data : []).filter((task) => {
+    const activeTasks = (Array.isArray(data) ? data : []).filter((task: any) => {
       if (task?.is_voided) return false;
       const hasTutorial = Boolean(task.tutorial_id);
       const hasSteps = Array.isArray(task.steps_snapshot) && task.steps_snapshot.length > 0;
@@ -676,8 +700,8 @@ async function handleThaiTextCommand({
       return hasTutorial || hasSteps || hasMedia;
     });
 
-    const tutorialIds = [...new Set(activeTasks.map((t) => t.tutorial_id).filter(Boolean))];
-    const tutorialMap = new Map();
+    const tutorialIds = [...new Set(activeTasks.map((t: any) => t.tutorial_id).filter(Boolean))];
+    const tutorialMap = new Map<string, any>();
 
     if (tutorialIds.length > 0) {
       const { data: tutRows } = await admin
@@ -691,7 +715,7 @@ async function handleThaiTextCommand({
       }
     }
 
-    const tutorialCards = activeTasks.slice(0, 12).map((task) => {
+    const tutorialCards = activeTasks.slice(0, 12).map((task: any) => {
       const linked = task.tutorial_id ? tutorialMap.get(task.tutorial_id) : null;
       return {
         id: linked?.id || task.tutorial_id || '',
@@ -728,23 +752,28 @@ async function handleThaiTextCommand({
   });
 }
 
-export function createLineWebhookHandler(deps = {}) {
+export function createLineWebhookHandler(deps: any = {}) {
   const getAdmin = deps.getAdmin || getSupabaseAdmin;
   const fetchImpl = deps.fetchImpl || fetch;
   const getAppUrl = deps.getAppUrl || getAppPublicUrl;
   const getNow = deps.now || (() => new Date());
 
-  return async function lineWebhookHandler(req, res) {
-    if (String(req?.method || '').toUpperCase() !== 'POST') {
-      if (typeof res?.setHeader === 'function') {
-        res.setHeader('Allow', 'POST');
-      }
-      return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+  return async function lineWebhookHandler(req: Request): Promise<Response> {
+    const method = String(req?.method || '').toUpperCase();
+    if (method === 'OPTIONS') {
+      return corsPreflightResponse();
+    }
+    if (method !== 'POST') {
+      return jsonResponse(
+        { ok: false, error: 'Method not allowed' },
+        405,
+        { Allow: 'POST, OPTIONS' }
+      );
     }
 
     const botId = resolveBotId(req);
     if (!botId) {
-      return sendJson(res, 400, { ok: false, error: 'Missing botId' });
+      return jsonResponse({ ok: false, error: 'Missing botId' }, 400);
     }
 
     const admin = getAdmin();
@@ -759,27 +788,28 @@ export function createLineWebhookHandler(deps = {}) {
         : await botQuery.single();
 
     if (botError || !bot || !bot.is_active) {
-      return sendJson(res, 404, { ok: false, error: 'Bot not found or inactive' });
+      return jsonResponse({ ok: false, error: 'Bot not found or inactive' }, 404);
     }
 
-    const rawBody = await readRawBody(req);
-    const signature = getHeader(req, 'x-line-signature');
+    const rawBytes = new Uint8Array(await req.arrayBuffer());
+    const signature = req.headers.get('x-line-signature') || '';
 
-    if (!verifyLineSignature(rawBody, signature, bot.channel_secret)) {
-      return sendJson(res, 401, { ok: false, error: 'Invalid signature' });
+    const isValidSig = await verifyLineSignature(rawBytes, signature, bot.channel_secret);
+    if (!isValidSig) {
+      return jsonResponse({ ok: false, error: 'Invalid signature' }, 401);
     }
 
-    let payload;
+    let payload: any;
     try {
-      const bodyText = typeof rawBody === 'string' ? rawBody : rawBody.toString('utf8');
+      const bodyText = new TextDecoder().decode(rawBytes);
       payload = bodyText ? JSON.parse(bodyText) : {};
     } catch {
-      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+      return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
     }
 
     const events = Array.isArray(payload?.events) ? payload.events : [];
     if (events.length === 0) {
-      return sendJson(res, 200, { ok: true, processed: 0 });
+      return jsonResponse({ ok: true, processed: 0 }, 200);
     }
 
     const appUrl = getAppUrl();
@@ -898,8 +928,11 @@ export function createLineWebhookHandler(deps = {}) {
       }
     }
 
-    return sendJson(res, 200, { ok: true, processed });
+    return jsonResponse({ ok: true, processed }, 200);
   };
 }
 
-export default createLineWebhookHandler();
+const denoGlobal = (globalThis as any).Deno;
+if (denoGlobal && typeof denoGlobal.serve === 'function') {
+  denoGlobal.serve(createLineWebhookHandler());
+}

@@ -1,11 +1,91 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const esbuild = require('esbuild');
 
-function importApiModule(relPath) {
+const edgeModuleCache = new Map();
+
+function wrapEdgeFactory(factory) {
+  return (deps) => {
+    const edgeHandler = factory(deps);
+    return async (reqLike, mockRes) => {
+      if (reqLike instanceof Request && mockRes === undefined) {
+        return edgeHandler(reqLike);
+      }
+      const method = String(reqLike?.method || 'POST').toUpperCase();
+      let url = reqLike?.url || 'https://proj.supabase.co/functions/v1/line-webhook';
+      if (url.startsWith('/')) url = `https://proj.supabase.co${url}`;
+      if (reqLike?.query?.botId && !url.includes('botId=')) {
+        const sep = url.includes('?') ? '&' : '?';
+        url = `${url}${sep}botId=${encodeURIComponent(reqLike.query.botId)}`;
+      }
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(reqLike?.headers || {})) {
+        if (v !== undefined && v !== null) headers.set(k, String(v));
+      }
+      let body;
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        if (reqLike?.rawBody !== undefined) {
+          body = reqLike.rawBody;
+        } else if (reqLike?.body !== undefined) {
+          body =
+            typeof reqLike.body === 'string' || reqLike.body instanceof Uint8Array
+              ? reqLike.body
+              : JSON.stringify(reqLike.body);
+          if (!headers.has('content-type')) headers.set('content-type', 'application/json');
+        }
+      }
+      const webReq = new Request(url, { method, headers, body });
+      const response = await edgeHandler(webReq);
+      if (mockRes) {
+        mockRes.statusCode = response.status;
+        response.headers.forEach((val, key) => {
+          mockRes.headers[key.toLowerCase()] = val;
+        });
+        const text = await response.text();
+        mockRes.body = text ? JSON.parse(text) : null;
+      }
+      return response;
+    };
+  };
+}
+
+async function importEdgeModule(relPath) {
+  if (edgeModuleCache.has(relPath)) return edgeModuleCache.get(relPath);
   const fullPath = path.resolve(__dirname, '..', relPath);
-  return import(pathToFileURL(fullPath).href);
+  const out = await esbuild.build({
+    entryPoints: [fullPath],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+    plugins: [
+      {
+        name: 'deno-npm-compat',
+        setup(build) {
+          build.onResolve({ filter: /^npm:@supabase\/supabase-js/ }, () => ({
+            path: '@supabase/supabase-js',
+            external: true,
+          }));
+        },
+      },
+    ],
+  });
+  const mod = { exports: {} };
+  const fn = new Function('require', 'module', 'exports', out.outputFiles[0].text);
+  fn(require, mod, mod.exports);
+  const exported = { ...mod.exports };
+  if (typeof exported.createLineWebhookHandler === 'function') {
+    exported.createLineWebhookHandler = wrapEdgeFactory(exported.createLineWebhookHandler);
+  }
+  if (typeof exported.createDispatchHandler === 'function') {
+    exported.createDispatchHandler = wrapEdgeFactory(exported.createDispatchHandler);
+  }
+  if (typeof exported.createDiscordSummaryHandler === 'function') {
+    exported.createDiscordSummaryHandler = wrapEdgeFactory(exported.createDiscordSummaryHandler);
+  }
+  edgeModuleCache.set(relPath, exported);
+  return exported;
 }
 
 const SECRETS = {
@@ -44,6 +124,7 @@ function createInMemoryAdmin(initialState = {}) {
     line_bots: structuredClone(initialState.line_bots || []),
     staff_line_bindings: structuredClone(initialState.staff_line_bindings || []),
     work_assignments: structuredClone(initialState.work_assignments || []),
+    projects: structuredClone(initialState.projects || []),
     tutorials: structuredClone(initialState.tutorials || []),
     staff_users: structuredClone(initialState.staff_users || []),
     discord_webhooks: structuredClone(initialState.discord_webhooks || []),
@@ -308,8 +389,8 @@ function assertNoSecretsLeaked(value, contextLabel = 'output') {
 
 describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', () => {
   test('1. Rejects missing/invalid X-Line-Signature with HTTP 401 and 0 side effects; accepts valid empty verification', async () => {
-    const { createLineWebhookHandler } = await importApiModule('api/line/webhook/[botId].js');
-    const { computeLineSignature } = await importApiModule('api/_lib/lineCrypto.js');
+    const { createLineWebhookHandler } = await importEdgeModule('supabase/functions/line-webhook/index.ts');
+    const { computeLineSignature } = await importEdgeModule('supabase/functions/_shared/lineCrypto.ts');
 
     const admin = createInMemoryAdmin({
       line_bots: [
@@ -382,7 +463,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
 
     // 1d. Valid LINE webhook verification with empty events: [] -> 200
     const verifyBody = Buffer.from(JSON.stringify({ destination: 'Ubot', events: [] }), 'utf8');
-    const validSig = computeLineSignature(verifyBody, SECRETS.channelSecret);
+    const validSig = await computeLineSignature(verifyBody, SECRETS.channelSecret);
     const resVerify = createMockRes();
     await handler(
       {
@@ -399,8 +480,8 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
   });
 
   test('2. Race-condition postback claim: 1st gets green Flex + Discord; 2nd gets gray Flex with ZERO claimer info', async () => {
-    const { createLineWebhookHandler } = await importApiModule('api/line/webhook/[botId].js');
-    const { computeLineSignature } = await importApiModule('api/_lib/lineCrypto.js');
+    const { createLineWebhookHandler } = await importEdgeModule('supabase/functions/line-webhook/index.ts');
+    const { computeLineSignature } = await importEdgeModule('supabase/functions/_shared/lineCrypto.ts');
 
     const admin = createInMemoryAdmin({
       line_bots: [
@@ -477,7 +558,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
       {
         method: 'POST',
         query: { botId: 'bot-pool' },
-        headers: { 'x-line-signature': computeLineSignature(body1, SECRETS.channelSecret) },
+        headers: { 'x-line-signature': await computeLineSignature(body1, SECRETS.channelSecret) },
         rawBody: body1,
       },
       res1
@@ -515,7 +596,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
       {
         method: 'POST',
         query: { botId: 'bot-pool' },
-        headers: { 'x-line-signature': computeLineSignature(body2, SECRETS.channelSecret) },
+        headers: { 'x-line-signature': await computeLineSignature(body2, SECRETS.channelSecret) },
         rawBody: body2,
       },
       res2
@@ -545,8 +626,8 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
   });
 
   test('3. Webhook Reply API (Thai commands & accept/reject/submit_review) NEVER increments monthly_push_count and ONLY hits /message/reply', async () => {
-    const { createLineWebhookHandler } = await importApiModule('api/line/webhook/[botId].js');
-    const { computeLineSignature } = await importApiModule('api/_lib/lineCrypto.js');
+    const { createLineWebhookHandler } = await importEdgeModule('supabase/functions/line-webhook/index.ts');
+    const { computeLineSignature } = await importEdgeModule('supabase/functions/_shared/lineCrypto.ts');
 
     const admin = createInMemoryAdmin({
       line_bots: [
@@ -725,7 +806,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
       {
         method: 'POST',
         query: { botId: 'bot-cmd' },
-        headers: { 'x-line-signature': computeLineSignature(rawBody, SECRETS.channelSecret) },
+        headers: { 'x-line-signature': await computeLineSignature(rawBody, SECRETS.channelSecret) },
         rawBody,
       },
       res
@@ -770,8 +851,8 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
   });
 
   test('4. Account linking "ผูกบัญชี 123456" binds line_user_id, clears link_code, and replies confirmation', async () => {
-    const { createLineWebhookHandler } = await importApiModule('api/line/webhook/[botId].js');
-    const { computeLineSignature } = await importApiModule('api/_lib/lineCrypto.js');
+    const { createLineWebhookHandler } = await importEdgeModule('supabase/functions/line-webhook/index.ts');
+    const { computeLineSignature } = await importEdgeModule('supabase/functions/_shared/lineCrypto.ts');
 
     const admin = createInMemoryAdmin({
       line_bots: [
@@ -830,7 +911,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
       {
         method: 'POST',
         query: { botId: 'bot-link' },
-        headers: { 'x-line-signature': computeLineSignature(rawBody, SECRETS.channelSecret) },
+        headers: { 'x-line-signature': await computeLineSignature(rawBody, SECRETS.channelSecret) },
         rawBody,
       },
       res
@@ -851,7 +932,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
   });
 
   test('5. Dispatch enforces 300/300 quota cap (skipped_quota) and triggers Discord 90% alert on 269 -> 270', async () => {
-    const { createDispatchHandler } = await importApiModule('api/notifications/dispatch.js');
+    const { createDispatchHandler } = await importEdgeModule('supabase/functions/notifications-dispatch/index.ts');
 
     const admin = createInMemoryAdmin({
       authUsers: {
@@ -1014,7 +1095,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
   });
 
   test('6. Dispatch deduplicates repeat calls with the same idempotencyKey', async () => {
-    const { createDispatchHandler } = await importApiModule('api/notifications/dispatch.js');
+    const { createDispatchHandler } = await importEdgeModule('supabase/functions/notifications-dispatch/index.ts');
 
     const admin = createInMemoryAdmin({
       authUsers: { 'admin-jwt': { id: 'auth-admin-1' } },
@@ -1083,8 +1164,8 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
   });
 
   test('7. discord-summary aggregates all 6 metrics accurately and rejects non-manager callers with HTTP 403', async () => {
-    const { createDiscordSummaryHandler } = await importApiModule(
-      'api/notifications/discord-summary.js'
+    const { createDiscordSummaryHandler } = await importEdgeModule(
+      'supabase/functions/discord-summary/index.ts'
     );
 
     const admin = createInMemoryAdmin({
@@ -1194,7 +1275,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
       buildTaskEventEmbed,
       buildQuotaWarningEmbed,
       buildDailySummaryEmbed,
-    } = await importApiModule('api/_lib/discordBuilder.js');
+    } = await importEdgeModule('supabase/functions/_shared/discordBuilder.ts');
 
     const eventTypes = [
       'created',
@@ -1265,8 +1346,8 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
   });
 
   test('9. Unlinked user sending /chatid or /id receives 2-bubble free Reply with exact lineUserId and 0 push quota usage', async () => {
-    const { createLineWebhookHandler } = await importApiModule('api/line/webhook/[botId].js');
-    const { computeLineSignature } = await importApiModule('api/_lib/lineCrypto.js');
+    const { createLineWebhookHandler } = await importEdgeModule('supabase/functions/line-webhook/index.ts');
+    const { computeLineSignature } = await importEdgeModule('supabase/functions/_shared/lineCrypto.ts');
 
     const admin = createInMemoryAdmin({
       line_bots: [
@@ -1321,7 +1402,7 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
       {
         method: 'POST',
         query: { botId: 'bot-chatid' },
-        headers: { 'x-line-signature': computeLineSignature(rawBody, SECRETS.channelSecret) },
+        headers: { 'x-line-signature': await computeLineSignature(rawBody, SECRETS.channelSecret) },
         rawBody,
       },
       res
@@ -1368,5 +1449,482 @@ describe('Phase 5B — LINE Webhook, Notification Dispatch & Discord Summary', (
     assert.equal(chatIdLogs.length, 2);
     assertNoSecretsLeaked(res.body, 'chatid response');
     assertNoSecretsLeaked(admin.tables.notification_logs, 'chatid notification logs');
+  });
+
+  test('10. Supabase Edge Functions: OPTIONS CORS preflight, ?botId= query routing, and x-cron-secret scheduled Discord summary', async () => {
+    const { createLineWebhookHandler } = await importEdgeModule('supabase/functions/line-webhook/index.ts');
+    const { createDispatchHandler } = await importEdgeModule('supabase/functions/notifications-dispatch/index.ts');
+    const { createDiscordSummaryHandler } = await importEdgeModule('supabase/functions/discord-summary/index.ts');
+    const { computeLineSignature } = await importEdgeModule('supabase/functions/_shared/lineCrypto.ts');
+
+    const admin = createInMemoryAdmin({
+      line_bots: [
+        {
+          id: 'bot-edge-query',
+          name: 'Edge Query Bot',
+          channel_access_token: SECRETS.channelAccessToken,
+          channel_secret: SECRETS.channelSecret,
+          routing_mode: 'shared_pool',
+          linked_staff_id: null,
+          monthly_push_count: 0,
+          monthly_push_month: '2026-12',
+          monthly_push_limit: 300,
+          is_active: true,
+        },
+      ],
+      work_assignments: [
+        { id: 't-cron-1', status: 'open', effective_amount: 200, is_voided: false },
+      ],
+      discord_webhooks: [
+        {
+          id: 'wh-cron',
+          name: 'Daily Ops',
+          webhook_url: SECRETS.discordWebhookUrl,
+          events: { daily_summary: true },
+          is_active: true,
+        },
+      ],
+    });
+    const { calls, fetchImpl } = createFetchRecorder();
+
+    const webhookHandler = createLineWebhookHandler({ getAdmin: () => admin, fetchImpl });
+    const dispatchHandler = createDispatchHandler({ getAdmin: () => admin, fetchImpl });
+    const summaryHandler = createDiscordSummaryHandler({
+      getAdmin: () => admin,
+      fetchImpl,
+      cronSecret: 'my-cron-secret-2026',
+    });
+
+    // 10a. CORS OPTIONS preflight -> 204 + Access-Control-Allow-Origin: *
+    for (const h of [webhookHandler, dispatchHandler, summaryHandler]) {
+      const preflightRes = await h(
+        new Request('https://proj.supabase.co/functions/v1/test', { method: 'OPTIONS' })
+      );
+      assert.equal(preflightRes.status, 204);
+      assert.equal(preflightRes.headers.get('access-control-allow-origin'), '*');
+    }
+
+    // 10b. ?botId= query routing on line-webhook Edge Function
+    const verifyPayload = JSON.stringify({ destination: 'Ubot', events: [] });
+    const sig = await computeLineSignature(verifyPayload, SECRETS.channelSecret);
+    const webhookRes = await webhookHandler(
+      new Request('https://proj.supabase.co/functions/v1/line-webhook?botId=bot-edge-query', {
+        method: 'POST',
+        headers: { 'x-line-signature': sig, 'content-type': 'application/json' },
+        body: verifyPayload,
+      })
+    );
+    assert.equal(webhookRes.status, 200);
+    const webhookJson = await webhookRes.json();
+    assert.equal(webhookJson.ok, true);
+
+    // 10c. Wrong x-cron-secret (no Bearer token) -> 401
+    const badCronRes = await summaryHandler(
+      new Request('https://proj.supabase.co/functions/v1/discord-summary', {
+        method: 'POST',
+        headers: { 'x-cron-secret': 'wrong-secret' },
+      })
+    );
+    assert.equal(badCronRes.status, 401);
+
+    // 10d. Valid x-cron-secret -> 200 and sends daily summary to Discord
+    const okCronRes = await summaryHandler(
+      new Request('https://proj.supabase.co/functions/v1/discord-summary', {
+        method: 'POST',
+        headers: { 'x-cron-secret': 'my-cron-secret-2026' },
+      })
+    );
+    assert.equal(okCronRes.status, 200);
+    const cronJson = await okCronRes.json();
+    assert.equal(cronJson.ok, true);
+    assert.equal(cronJson.sentCount, 1);
+    assert.equal(calls.filter((c) => c.url === SECRETS.discordWebhookUrl).length, 1);
+  });
+
+  test('11. assigned_staff bot with unset linked_staff_id pushes to bound staff, keeps locked bot isolated, and enriches project_name', async () => {
+    const { createDispatchHandler } = await importEdgeModule(
+      'supabase/functions/notifications-dispatch/index.ts'
+    );
+
+    const admin = createInMemoryAdmin({
+      authUsers: { 'admin-jwt': { id: 'auth-admin-11' } },
+      staff_users: [
+        {
+          id: 'STF-ADMIN',
+          auth_user_id: 'auth-admin-11',
+          full_name: 'ผู้จัดการ แอดมิน',
+          nickname: 'แอดมิน',
+          is_active: true,
+          roles: { name: 'admin', can_manage_users: true, can_manage_tasks: true },
+        },
+        {
+          id: 'STF-LUKYEE',
+          auth_user_id: 'auth-lukyee',
+          full_name: 'ลูกหยี ดอกไม้',
+          nickname: 'หยี',
+          is_active: true,
+          roles: { name: 'staff', can_manage_users: false, can_manage_tasks: false },
+        },
+        {
+          id: 'STF-OTHER',
+          auth_user_id: 'auth-other',
+          full_name: 'พนักงาน อื่น',
+          nickname: 'อื่น',
+          is_active: true,
+          roles: { name: 'staff', can_manage_users: false, can_manage_tasks: false },
+        },
+      ],
+      projects: [
+        {
+          id: 'P-0406',
+          name: 'Zeenunew แบรคดรอปเล็ก',
+        },
+      ],
+      line_bots: [
+        {
+          id: 'bot-assigned-unlinked',
+          name: 'Flower2you_Test',
+          line_official_id: '@flower2youtest',
+          channel_access_token: SECRETS.channelAccessToken,
+          routing_mode: 'assigned_staff',
+          linked_staff_id: null,
+          push_events: {},
+          monthly_push_count: 10,
+          monthly_push_month: '2026-12',
+          monthly_push_limit: 300,
+          is_active: true,
+        },
+        {
+          id: 'bot-assigned-other',
+          name: 'Bot Locked Other',
+          line_official_id: '@lockedother',
+          channel_access_token: 'other-bot-token-not-used',
+          routing_mode: 'assigned_staff',
+          linked_staff_id: 'STF-OTHER',
+          push_events: { new_assigned: true },
+          monthly_push_count: 4,
+          monthly_push_month: '2026-12',
+          monthly_push_limit: 300,
+          is_active: true,
+        },
+      ],
+      staff_line_bindings: [
+        {
+          id: 'bind-lukyee-unlinked',
+          staff_id: 'STF-LUKYEE',
+          bot_id: 'bot-assigned-unlinked',
+          line_user_id: 'U-LUKYEE',
+          is_active: true,
+        },
+        {
+          id: 'bind-lukyee-other-bot',
+          staff_id: 'STF-LUKYEE',
+          bot_id: 'bot-assigned-other',
+          line_user_id: 'U-LUKYEE-WRONG-BOT',
+          is_active: true,
+        },
+      ],
+      work_assignments: [
+        {
+          id: 'task-p0406-1',
+          project_id: 'P-0406',
+          title: 'จัดแบรคดรอปดอกไม้สด',
+          quantity: 1,
+          unit_label: 'ชุด',
+          total_amount: 1500,
+          effective_amount: 1500,
+          status: 'assigned',
+          assignee_staff_id: 'STF-LUKYEE',
+          is_voided: false,
+        },
+      ],
+    });
+
+    const { calls, fetchImpl } = createFetchRecorder();
+    const handler = createDispatchHandler({
+      getAdmin: () => admin,
+      fetchImpl,
+      getAppUrl: () => 'https://flower2u.test',
+      now: () => new Date('2026-12-16T09:00:00Z'),
+    });
+
+    const res = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: {
+          eventType: 'new_assigned',
+          assignmentId: 'task-p0406-1',
+        },
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.lineSent, 1);
+
+    const linePushCalls = calls.filter((c) => c.url === 'https://api.line.me/v2/bot/message/push');
+    assert.equal(linePushCalls.length, 1, 'Only the unlinked assigned_staff bot should push');
+    assert.equal(linePushCalls[0].body.to, 'U-LUKYEE');
+    assert.equal(
+      linePushCalls[0].headers.Authorization,
+      `Bearer ${SECRETS.channelAccessToken}`,
+      'Must push using bot-assigned-unlinked token only'
+    );
+
+    // Verify Flex message includes enriched project label
+    const pushedPayloadStr = JSON.stringify(linePushCalls[0].body);
+    assert.ok(
+      pushedPayloadStr.includes('P-0406 · Zeenunew แบรคดรอปเล็ก'),
+      'Pushed Flex message must include project code and project name'
+    );
+
+    // Verify monthly_push_count incremented only on bot-assigned-unlinked (10 -> 11) and NOT on bot-assigned-other (still 4)
+    assert.equal(admin.tables.line_bots[0].monthly_push_count, 11);
+    assert.equal(admin.tables.line_bots[1].monthly_push_count, 4);
+
+    assertNoSecretsLeaked(res.body, 'test 11 dispatch response');
+    assertNoSecretsLeaked(admin.tables.notification_logs, 'test 11 notification logs');
+  });
+
+  test('12. sync_line_quota requires admin, syncs live LINE Messaging API quota/consumption, and auto-syncs after push', async () => {
+    const { createDispatchHandler } = await importEdgeModule(
+      'supabase/functions/notifications-dispatch/index.ts'
+    );
+
+    const admin = createInMemoryAdmin({
+      authUsers: {
+        'admin-jwt': { id: 'auth-admin-12' },
+        'worker-jwt': { id: 'auth-worker-12' },
+      },
+      staff_users: [
+        {
+          id: 'STF-ADMIN-12',
+          auth_user_id: 'auth-admin-12',
+          full_name: 'แอดมิน โควต้า',
+          nickname: 'แอดมิน',
+          is_active: true,
+          roles: { name: 'admin', can_manage_users: true, can_manage_tasks: true },
+        },
+        {
+          id: 'STF-WORKER-12',
+          auth_user_id: 'auth-worker-12',
+          full_name: 'พนักงาน ทั่วไป',
+          nickname: 'น้องบีม',
+          is_active: true,
+          roles: { name: 'staff', can_manage_users: false, can_manage_tasks: false },
+        },
+      ],
+      line_bots: [
+        {
+          id: 'bot-quota-live',
+          name: 'Live Quota Bot',
+          line_official_id: '@livequota',
+          channel_access_token: SECRETS.channelAccessToken,
+          routing_mode: 'shared_pool',
+          linked_staff_id: null,
+          push_events: { new_assigned: true },
+          monthly_push_count: 5,
+          monthly_push_month: '2026-12',
+          monthly_push_limit: 300,
+          is_active: true,
+        },
+      ],
+      staff_line_bindings: [
+        {
+          id: 'bind-12',
+          staff_id: 'STF-WORKER-12',
+          bot_id: 'bot-quota-live',
+          line_user_id: 'U-WORKER-12',
+          is_active: true,
+        },
+      ],
+      work_assignments: [
+        {
+          id: 'task-quota-12',
+          project_id: 'P-1200',
+          title: 'จัดแจกันดอกไม้สด',
+          quantity: 1,
+          unit_label: 'แจกัน',
+          total_amount: 800,
+          effective_amount: 800,
+          status: 'assigned',
+          assignee_staff_id: 'STF-WORKER-12',
+          is_voided: false,
+        },
+      ],
+    });
+
+    let liveTotalUsage = 18;
+    const calls = [];
+    const fetchImpl = async (url, options = {}) => {
+      const urlStr = String(url);
+      calls.push({
+        url: urlStr,
+        method: options.method || 'GET',
+        headers: options.headers || {},
+        body: options.body ? JSON.parse(options.body) : null,
+      });
+
+      if (urlStr === 'https://api.line.me/v2/bot/message/quota') {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { type: 'limited', value: 200 };
+          },
+          async text() {
+            return JSON.stringify({ type: 'limited', value: 200 });
+          },
+        };
+      }
+
+      if (urlStr === 'https://api.line.me/v2/bot/message/quota/consumption') {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { totalUsage: liveTotalUsage };
+          },
+          async text() {
+            return JSON.stringify({ totalUsage: liveTotalUsage });
+          },
+        };
+      }
+
+      if (urlStr === 'https://api.line.me/v2/bot/message/push') {
+        liveTotalUsage = 19;
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {};
+          },
+          async text() {
+            return '';
+          },
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {};
+        },
+        async text() {
+          return '';
+        },
+      };
+    };
+
+    const handler = createDispatchHandler({
+      getAdmin: () => admin,
+      fetchImpl,
+      getAppUrl: () => 'https://flower2u.test',
+      now: () => new Date('2026-12-16T10:00:00Z'),
+    });
+
+    // 12a. Non-admin calling sync_line_quota -> 403
+    const resNonAdmin = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer worker-jwt' },
+        body: { eventType: 'sync_line_quota' },
+      },
+      resNonAdmin
+    );
+    assert.equal(resNonAdmin.statusCode, 403);
+    assert.equal(calls.length, 0);
+    assertNoSecretsLeaked(resNonAdmin.body, 'test 12 non-admin sync_line_quota');
+
+    // 12b. Admin calling sync_line_quota hits BOTH quota + consumption endpoints & updates line_bots
+    const resSync = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { eventType: 'sync_line_quota', botId: 'bot-quota-live' },
+      },
+      resSync
+    );
+
+    assert.equal(resSync.statusCode, 200);
+    assert.equal(resSync.body.ok, true);
+    assert.equal(Array.isArray(resSync.body.quotas), true);
+    assert.equal(resSync.body.quotas.length, 1);
+    assert.deepEqual(resSync.body.quotas[0], {
+      botId: 'bot-quota-live',
+      used: 18,
+      limit: 200,
+      remaining: 182,
+      quotaType: 'limited',
+      synced: true,
+      checkedAt: '2026-12-16T10:00:00.000Z',
+    });
+
+    const quotaGetCall = calls.find(
+      (c) => c.method === 'GET' && c.url === 'https://api.line.me/v2/bot/message/quota'
+    );
+    const consumptionGetCall = calls.find(
+      (c) =>
+        c.method === 'GET' && c.url === 'https://api.line.me/v2/bot/message/quota/consumption'
+    );
+    assert.ok(quotaGetCall, 'Expected GET /v2/bot/message/quota');
+    assert.ok(consumptionGetCall, 'Expected GET /v2/bot/message/quota/consumption');
+    assert.equal(quotaGetCall.headers.Authorization, `Bearer ${SECRETS.channelAccessToken}`);
+    assert.equal(
+      consumptionGetCall.headers.Authorization,
+      `Bearer ${SECRETS.channelAccessToken}`
+    );
+
+    assert.equal(admin.tables.line_bots[0].monthly_push_count, 18);
+    assert.equal(admin.tables.line_bots[0].monthly_push_limit, 200);
+    assert.equal(admin.tables.line_bots[0].monthly_push_month, '2026-12');
+    assertNoSecretsLeaked(resSync.body, 'test 12 admin sync_line_quota response');
+
+    // 12c. Dispatching new_assigned auto-queries live LINE quota after pushing and syncs DB to 19 / 200
+    calls.length = 0;
+    const resPush = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: {
+          eventType: 'new_assigned',
+          assignmentId: 'task-quota-12',
+        },
+      },
+      resPush
+    );
+
+    assert.equal(resPush.statusCode, 200);
+    assert.equal(resPush.body.ok, true);
+    assert.equal(resPush.body.lineSent, 1);
+
+    const pushIdx = calls.findIndex(
+      (c) => c.method === 'POST' && c.url === 'https://api.line.me/v2/bot/message/push'
+    );
+    const postPushQuotaIdx = calls.findIndex(
+      (c) => c.method === 'GET' && c.url === 'https://api.line.me/v2/bot/message/quota'
+    );
+    const postPushConsumptionIdx = calls.findIndex(
+      (c) =>
+        c.method === 'GET' && c.url === 'https://api.line.me/v2/bot/message/quota/consumption'
+    );
+    assert.ok(pushIdx >= 0, 'Expected LINE Push POST');
+    assert.ok(postPushQuotaIdx > pushIdx, 'Expected live quota GET right after push');
+    assert.ok(
+      postPushConsumptionIdx > pushIdx,
+      'Expected live quota consumption GET right after push'
+    );
+
+    assert.equal(admin.tables.line_bots[0].monthly_push_count, 19);
+    assert.equal(admin.tables.line_bots[0].monthly_push_limit, 200);
+    assertNoSecretsLeaked(resPush.body, 'test 12 dispatch response');
+    assertNoSecretsLeaked(admin.tables.notification_logs, 'test 12 notification logs');
   });
 });

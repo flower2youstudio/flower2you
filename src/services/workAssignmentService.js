@@ -6,8 +6,12 @@ import {
   discordWebhookFormSchema
 } from '../schemas/workHubSchema.js';
 import {
+  WORK_STATUS_ORDER,
   getScopedPeriodBounds,
-  generateTaskCode
+  generateTaskCode,
+  isSafeRemoteMediaUrl,
+  buildWorkAssignmentEditSummary,
+  isActiveAttendanceForDailyWage
 } from '../utils/workHubMath.js';
 import { getTutorialById, applyTutorialRealtimePayload } from './tutorialService.js';
 import { applyProductRealtimePayload } from './productService.js';
@@ -23,6 +27,41 @@ export const WORK_ASSIGNMENT_LIST_COLUMNS =
 
 export const WORK_ASSIGNMENT_DETAIL_COLUMNS =
   'id,task_code,project_id,tutorial_id,title,description,steps_snapshot,media_snapshot,assignee_staff_id,assigned_date,deadline_at,quantity,unit_label,unit_rate,total_amount,effective_amount,status,payout_status,settlement_id,paid_at,payout_slip_url,rejection_reason,rejected_by_staff_id,revision_note,revision_images,submission_note,submission_images,is_voided,created_by,reviewed_by,reviewed_at,created_at,updated_at';
+
+const DAILY_WAGE_COLUMNS_SUFFIX = ',compensation_type,attendance_id,attendance_date';
+let supportsDailyWageColumns = true;
+
+function getListColumns() {
+  return supportsDailyWageColumns
+    ? WORK_ASSIGNMENT_LIST_COLUMNS + DAILY_WAGE_COLUMNS_SUFFIX
+    : WORK_ASSIGNMENT_LIST_COLUMNS;
+}
+
+function getDetailColumns() {
+  return supportsDailyWageColumns
+    ? WORK_ASSIGNMENT_DETAIL_COLUMNS + DAILY_WAGE_COLUMNS_SUFFIX
+    : WORK_ASSIGNMENT_DETAIL_COLUMNS;
+}
+
+function isMissingDailyWageColumnError(err) {
+  if (!err) return false;
+  if (err.code === '42703' || err.code === 'PGRST204') return true;
+  const msg = `${err.message || ''} ${err.details || ''} ${err.hint || ''}`.toLowerCase();
+  return (
+    msg.includes('compensation_type') ||
+    msg.includes('attendance_id') ||
+    msg.includes('attendance_date')
+  );
+}
+
+function stripDailyWageFields(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const copy = { ...obj };
+  delete copy.compensation_type;
+  delete copy.attendance_id;
+  delete copy.attendance_date;
+  return copy;
+}
 
 export const WORK_ASSIGNMENT_LOG_COLUMNS =
   'id,assignment_id,actor_staff_id,actor_source,action,from_status,to_status,note,meta,created_at';
@@ -60,6 +99,159 @@ const ACTION_TO_NOTIFICATION_EVENT = {
 const WORK_SYNC_TTL_MS = 30 * 1000;
 const recentWorkScopeSyncMap = new Map();
 const recentProjectWorkSyncMap = new Map();
+
+const PROJECT_THUMB_TTL_MS = 5 * 60 * 1000;
+const projectThumbCache = new Map();
+const actorStaffIdCache = new Map();
+
+async function resolveCurrentActorStaffId(explicitActorStaffId = '') {
+  const direct = String(explicitActorStaffId || '').trim();
+  if (direct) return direct;
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userId = sessionData?.session?.user?.id;
+    if (!userId) return null;
+    if (actorStaffIdCache.has(userId)) {
+      return actorStaffIdCache.get(userId);
+    }
+    const { data, error } = await supabase.rpc('fn_current_staff_id', {
+      p_auth_user_id: userId
+    });
+    if (!error && data) {
+      const resolved = String(data).trim();
+      if (resolved) {
+        actorStaffIdCache.set(userId, resolved);
+        return resolved;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function pickSafeProjectImage(row) {
+  if (!row || typeof row !== 'object') return '';
+  const direct =
+    isSafeRemoteMediaUrl(row.primary_image_url) || isSafeRemoteMediaUrl(row.image);
+  if (direct) return direct;
+  if (Array.isArray(row.images)) {
+    for (const item of row.images) {
+      const candidate = typeof item === 'string' ? item : item?.url;
+      const safe = isSafeRemoteMediaUrl(candidate);
+      if (safe) return safe;
+    }
+  }
+  return '';
+}
+
+/**
+ * Loads project cover thumbnails & names for up to 50 project IDs using a 5-min TTL cache,
+ * Local-First Dexie lookup (0 egress), and a single bounded non-financial Supabase fallback.
+ */
+export async function loadProjectThumbnailsByIds(projectIds = []) {
+  if (!Array.isArray(projectIds) || projectIds.length === 0) return {};
+
+  const uniqueIds = [];
+  const seen = new Set();
+  for (const rawId of projectIds) {
+    const id = String(rawId || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    uniqueIds.push(id);
+    if (uniqueIds.length >= 50) break;
+  }
+
+  if (uniqueIds.length === 0) return {};
+
+  const now = Date.now();
+  const result = {};
+  const uncachedIds = [];
+
+  for (const id of uniqueIds) {
+    const cached = projectThumbCache.get(id);
+    if (cached && now - cached.ts < PROJECT_THUMB_TTL_MS) {
+      result[id] = { image: cached.image || '', name: cached.name || '' };
+    } else {
+      uncachedIds.push(id);
+    }
+  }
+
+  if (uncachedIds.length === 0) return result;
+
+  const stillMissingIds = [];
+  const dexieNameById = new Map();
+
+  try {
+    if (db?.projects && typeof db.projects.bulkGet === 'function') {
+      const localRows = await db.projects.bulkGet(uncachedIds);
+      for (let i = 0; i < uncachedIds.length; i += 1) {
+        const id = uncachedIds[i];
+        const row = localRows?.[i];
+        const name = String(row?.name || row?.project || '').trim();
+        if (name) dexieNameById.set(id, name);
+        const image = pickSafeProjectImage(row);
+        if (image) {
+          const entry = { image, name, ts: now };
+          projectThumbCache.set(id, entry);
+          result[id] = { image, name };
+        } else {
+          stillMissingIds.push(id);
+        }
+      }
+    } else {
+      stillMissingIds.push(...uncachedIds);
+    }
+  } catch {
+    stillMissingIds.length = 0;
+    stillMissingIds.push(...uncachedIds);
+  }
+
+  if (stillMissingIds.length === 0) return result;
+
+  try {
+    const { data, error } = await supabase
+      .from('projects')
+      .select('id,name,primary_image_url,images')
+      .in('id', stillMissingIds);
+
+    if (error) {
+      for (const id of stillMissingIds) {
+        const name = dexieNameById.get(id) || '';
+        result[id] = { image: '', name };
+      }
+      return result;
+    }
+
+    const fetchedTs = Date.now();
+    const returnedIds = new Set();
+
+    for (const row of Array.isArray(data) ? data : []) {
+      const id = String(row?.id || '').trim();
+      if (!id) continue;
+      returnedIds.add(id);
+      const image = pickSafeProjectImage(row);
+      const name = String(row?.name || dexieNameById.get(id) || '').trim();
+      projectThumbCache.set(id, { image, name, ts: fetchedTs });
+      result[id] = { image, name };
+    }
+
+    for (const id of stillMissingIds) {
+      if (returnedIds.has(id)) continue;
+      const name = dexieNameById.get(id) || '';
+      projectThumbCache.set(id, { image: '', name, ts: fetchedTs });
+      result[id] = { image: '', name };
+    }
+  } catch {
+    for (const id of stillMissingIds) {
+      if (!result[id]) {
+        result[id] = { image: '', name: dexieNameById.get(id) || '' };
+      }
+    }
+  }
+
+  return result;
+}
 
 function isMissingResourceError(err) {
   if (!err) return false;
@@ -145,13 +337,30 @@ function generateLinkCode(length = 6) {
   return out;
 }
 
-async function getAccessToken() {
-  try {
-    const { data } = await supabase.auth.getSession();
-    return data?.session?.access_token || '';
-  } catch {
-    return '';
+async function invokeEdgeFunction(fnName, body = {}) {
+  const { data, error } = await supabase.functions.invoke(fnName, { body });
+  if (error) {
+    let detail = null;
+    try {
+      if (typeof error?.context?.json === 'function') {
+        detail = await error.context.json();
+      }
+    } catch {
+      // Ignore non-JSON error context
+    }
+    const msg =
+      detail?.error ||
+      detail?.message ||
+      data?.error ||
+      data?.message ||
+      error?.message ||
+      'Function request failed';
+    throw new Error(msg);
   }
+  if (data?.ok === false) {
+    throw new Error(data.error || data.message || 'Function request failed');
+  }
+  return data || { ok: true };
 }
 
 /**
@@ -286,10 +495,10 @@ export async function loadWorkAssignmentDetail(id, { onCached } = {}) {
   }
 
   try {
-    const [taskRes, logsRes] = await Promise.all([
+    let [taskRes, logsRes] = await Promise.all([
       supabase
         .from('work_assignments')
-        .select(WORK_ASSIGNMENT_DETAIL_COLUMNS)
+        .select(getDetailColumns())
         .eq('id', cleanId)
         .maybeSingle(),
       supabase
@@ -299,6 +508,15 @@ export async function loadWorkAssignmentDetail(id, { onCached } = {}) {
         .order('created_at', { ascending: false })
         .limit(100)
     ]);
+
+    if (taskRes.error && supportsDailyWageColumns && isMissingDailyWageColumnError(taskRes.error)) {
+      supportsDailyWageColumns = false;
+      taskRes = await supabase
+        .from('work_assignments')
+        .select(WORK_ASSIGNMENT_DETAIL_COLUMNS)
+        .eq('id', cleanId)
+        .maybeSingle();
+    }
 
     if (taskRes.error) {
       if (isMissingResourceError(taskRes.error)) {
@@ -372,14 +590,26 @@ export async function loadProjectWorkAssignments(
   }
 
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('work_assignments')
-      .select(WORK_ASSIGNMENT_LIST_COLUMNS)
+      .select(getListColumns())
       .eq('project_id', cleanProjectId)
       .eq('is_voided', false)
       .order('assigned_date', { ascending: true })
       .order('created_at', { ascending: false })
       .limit(200);
+
+    if (error && supportsDailyWageColumns && isMissingDailyWageColumnError(error)) {
+      supportsDailyWageColumns = false;
+      ({ data, error } = await supabase
+        .from('work_assignments')
+        .select(WORK_ASSIGNMENT_LIST_COLUMNS)
+        .eq('project_id', cleanProjectId)
+        .eq('is_voided', false)
+        .order('assigned_date', { ascending: true })
+        .order('created_at', { ascending: false })
+        .limit(200));
+    }
 
     if (error) {
       if (!isMissingResourceError(error)) {
@@ -456,7 +686,10 @@ export async function createWorkAssignment(input) {
 
   const valid = parsed.data;
   const totalAmount = Math.round(Number(valid.quantity) * Number(valid.unit_rate) * 100) / 100;
-  const status = valid.assignee_staff_id ? 'assigned' : 'open';
+  const isHoldForAssign = Boolean(
+    !valid.assignee_staff_id && (input?.hold_for_assign === true || input?.status === 'assigned')
+  );
+  const status = valid.assignee_staff_id ? 'assigned' : isHoldForAssign ? 'assigned' : 'open';
 
   let stepsSnapshot = Array.isArray(input?.steps_snapshot) ? input.steps_snapshot : [];
   let mediaSnapshot = Array.isArray(input?.media_snapshot) ? input.media_snapshot : [];
@@ -483,6 +716,34 @@ export async function createWorkAssignment(input) {
     taskCode = generateTaskCode(existingCodes, valid.assigned_date);
   }
 
+  let compensationType = input?.compensation_type === 'daily_wage' ? 'daily_wage' : 'piece_rate';
+  let attendanceId = input?.attendance_id ? String(input.attendance_id).trim() : null;
+  let attendanceDate = input?.attendance_date ? String(input.attendance_date).slice(0, 10) : null;
+
+  if (
+    compensationType === 'piece_rate' &&
+    Number(valid.unit_rate) === 0 &&
+    valid.assignee_staff_id &&
+    valid.assigned_date &&
+    !attendanceId
+  ) {
+    try {
+      if (db?.staff_attendance) {
+        const att = await db.staff_attendance
+          .where('[staff_id+work_date]')
+          .equals([String(valid.assignee_staff_id).trim(), String(valid.assigned_date).slice(0, 10)])
+          .first();
+        if (att && isActiveAttendanceForDailyWage(att)) {
+          compensationType = 'daily_wage';
+          attendanceId = att.id || null;
+          attendanceDate = String(att.work_date).slice(0, 10);
+        }
+      }
+    } catch {
+      // Ignore local attendance lookup error
+    }
+  }
+
   const record = {
     task_code: taskCode,
     project_id: valid.project_id,
@@ -496,61 +757,87 @@ export async function createWorkAssignment(input) {
     deadline_at: valid.deadline_at || null,
     quantity: valid.quantity,
     unit_label: valid.unit_label,
-    unit_rate: valid.unit_rate,
-    total_amount: totalAmount,
+    unit_rate: compensationType === 'daily_wage' ? 0 : valid.unit_rate,
+    total_amount: compensationType === 'daily_wage' ? 0 : totalAmount,
     status
   };
+
+  if (supportsDailyWageColumns) {
+    record.compensation_type = compensationType;
+    record.attendance_id = attendanceId;
+    record.attendance_date = attendanceDate;
+  }
 
   if (input?.created_by) {
     record.created_by = String(input.created_by).trim();
   }
 
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('work_assignments')
       .insert(record)
-      .select(WORK_ASSIGNMENT_DETAIL_COLUMNS)
+      .select(getDetailColumns())
       .single();
+
+    if (error && supportsDailyWageColumns && isMissingDailyWageColumnError(error)) {
+      supportsDailyWageColumns = false;
+      ({ data, error } = await supabase
+        .from('work_assignments')
+        .insert(stripDailyWageFields(record))
+        .select(WORK_ASSIGNMENT_DETAIL_COLUMNS)
+        .single());
+    }
 
     if (error) {
       throw new Error(sanitizeUserError(error, 'ไม่สามารถสร้างใบมอบหมายงานได้ กรุณาลองใหม่'));
     }
 
-    if (data && db?.work_assignments) {
-      await db.work_assignments.put(data).catch(() => {});
+    const savedData = data
+      ? {
+          ...data,
+          compensation_type: data.compensation_type || compensationType,
+          attendance_id: data.attendance_id ?? attendanceId,
+          attendance_date: data.attendance_date ?? attendanceDate
+        }
+      : data;
+
+    if (savedData && db?.work_assignments) {
+      await db.work_assignments.put(savedData).catch(() => {});
     }
 
-    const projectId = data?.project_id || record.project_id || null;
+    const projectId = savedData?.project_id || record.project_id || null;
     if (projectId) {
       recentProjectWorkSyncMap.set(projectId, Date.now());
     }
-    dispatchWorkHubUpdated({ action: 'create', id: data?.id, projectId, localOnly: true });
+    dispatchWorkHubUpdated({ action: 'create', id: savedData?.id, projectId, localOnly: true });
     broadcastWorkHubSync('work_assignments', {
       action: 'create',
-      id: data?.id,
+      id: savedData?.id,
       projectId,
       localOnly: true
     });
-    dispatchPayrollUpdated({ source: 'work_assignment', action: 'create', id: data?.id });
+    dispatchPayrollUpdated({ source: 'work_assignment', action: 'create', id: savedData?.id });
 
-    // Non-blocking notification dispatch
-    dispatchWorkNotification({
-      eventType: data?.assignee_staff_id ? 'new_assigned' : 'new_open',
-      assignmentId: data?.id,
-      projectId: data?.project_id,
-      assigneeStaffId: data?.assignee_staff_id || null
-    }).catch(() => {});
+    // Non-blocking notification dispatch (suppressed for held-for-assign drafts)
+    if (!isHoldForAssign) {
+      dispatchWorkNotification({
+        eventType: savedData?.assignee_staff_id ? 'new_assigned' : 'new_open',
+        assignmentId: savedData?.id,
+        projectId: savedData?.project_id,
+        assigneeStaffId: savedData?.assignee_staff_id || null
+      }).catch(() => {});
+    }
 
-    return data;
+    return savedData;
   } catch (err) {
     throw new Error(sanitizeUserError(err, 'ไม่สามารถสร้างใบมอบหมายงานได้ กรุณาลองใหม่'));
   }
 }
 
 /**
- * Updates editable fields on an existing work assignment.
+ * Updates editable fields on an existing work assignment and records an audit log entry.
  */
-export async function updateWorkAssignment(id, patch = {}) {
+export async function updateWorkAssignment(id, patch = {}, options = {}) {
   const cleanId = String(id || '').trim();
   if (!cleanId) {
     throw new Error('ไม่พบรหัสงานที่ต้องการแก้ไข');
@@ -600,46 +887,196 @@ export async function updateWorkAssignment(id, patch = {}) {
     updatePayload.unit_rate = rate;
   }
 
-  if (hasQty || hasRate) {
-    let existing = null;
-    try {
-      if (db?.work_assignments) {
-        existing = await db.work_assignments.get(cleanId);
-      }
-    } catch {
-      existing = null;
+  let prev = null;
+  try {
+    if (db?.work_assignments) {
+      prev = await db.work_assignments.get(cleanId);
     }
-    const finalQty = hasQty ? updatePayload.quantity : Number(existing?.quantity || 1);
-    const finalRate = hasRate ? updatePayload.unit_rate : Number(existing?.unit_rate || 0);
+  } catch {
+    prev = null;
+  }
+
+  const prevRow = options?.prevRow || prev || null;
+
+  if (
+    Object.prototype.hasOwnProperty.call(patch, 'status') &&
+    patch.status !== undefined &&
+    patch.status !== null &&
+    String(patch.status).trim() !== ''
+  ) {
+    const nextStatus = String(patch.status).trim();
+    if (!WORK_STATUS_ORDER.includes(nextStatus)) {
+      throw new Error('สถานะงานไม่ถูกต้อง');
+    }
+    updatePayload.status = nextStatus;
+
+    if (nextStatus === 'paid') {
+      updatePayload.payout_status = 'paid';
+      updatePayload.paid_at = prevRow?.paid_at || updatePayload.updated_at;
+    } else if (nextStatus === 'waiting_payout') {
+      updatePayload.payout_status = 'ready';
+      updatePayload.paid_at = null;
+      updatePayload.settlement_id = null;
+    } else {
+      updatePayload.payout_status = 'unpaid';
+      updatePayload.paid_at = null;
+      updatePayload.settlement_id = null;
+    }
+
+    if (nextStatus === 'open') {
+      if (
+        !Object.prototype.hasOwnProperty.call(patch, 'assignee_staff_id') ||
+        !String(patch.assignee_staff_id || '').trim()
+      ) {
+        updatePayload.assignee_staff_id = null;
+      }
+    }
+
+    if (nextStatus !== 'rejected' && prevRow?.status === 'rejected') {
+      updatePayload.rejection_reason = '';
+    }
+  }
+
+  if (patch.hold_for_assign === true && !String(patch.assignee_staff_id || '').trim()) {
+    updatePayload.status = 'assigned';
+    updatePayload.assignee_staff_id = null;
+    if (prevRow?.status === 'paid' || prevRow?.status === 'waiting_payout') {
+      updatePayload.payout_status = 'unpaid';
+      updatePayload.paid_at = null;
+      updatePayload.settlement_id = null;
+    }
+    if (prevRow?.status === 'rejected') {
+      updatePayload.rejection_reason = '';
+    }
+  }
+
+  if (hasQty || hasRate) {
+    const finalQty = hasQty ? updatePayload.quantity : Number(prevRow?.quantity || 1);
+    const finalRate = hasRate ? updatePayload.unit_rate : Number(prevRow?.unit_rate || 0);
     updatePayload.total_amount = Math.round(finalQty * finalRate * 100) / 100;
   }
 
+  if (Object.prototype.hasOwnProperty.call(patch, 'compensation_type')) {
+    const nextComp = patch.compensation_type === 'daily_wage' ? 'daily_wage' : 'piece_rate';
+    updatePayload.compensation_type = nextComp;
+    if (nextComp === 'daily_wage') {
+      updatePayload.unit_rate = 0;
+      updatePayload.total_amount = 0;
+    } else {
+      updatePayload.attendance_id = null;
+      updatePayload.attendance_date = null;
+    }
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(patch, 'attendance_id') &&
+    updatePayload.compensation_type !== 'piece_rate'
+  ) {
+    updatePayload.attendance_id = patch.attendance_id ? String(patch.attendance_id).trim() : null;
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(patch, 'attendance_date') &&
+    updatePayload.compensation_type !== 'piece_rate'
+  ) {
+    updatePayload.attendance_date = patch.attendance_date
+      ? String(patch.attendance_date).slice(0, 10)
+      : null;
+  }
+
   try {
-    const { data, error } = await supabase
+    const payloadToSend = supportsDailyWageColumns
+      ? updatePayload
+      : stripDailyWageFields(updatePayload);
+    const selectColumns = supportsDailyWageColumns
+      ? getDetailColumns()
+      : WORK_ASSIGNMENT_DETAIL_COLUMNS;
+
+    let { data, error } = await supabase
       .from('work_assignments')
-      .update(updatePayload)
+      .update(payloadToSend)
       .eq('id', cleanId)
-      .select(WORK_ASSIGNMENT_DETAIL_COLUMNS)
+      .select(selectColumns)
       .single();
+
+    if (error && supportsDailyWageColumns && isMissingDailyWageColumnError(error)) {
+      supportsDailyWageColumns = false;
+      ({ data, error } = await supabase
+        .from('work_assignments')
+        .update(stripDailyWageFields(updatePayload))
+        .eq('id', cleanId)
+        .select(WORK_ASSIGNMENT_DETAIL_COLUMNS)
+        .single());
+    }
 
     if (error) {
       throw new Error(sanitizeUserError(error, 'ไม่สามารถบันทึกการแก้ไขงานได้ กรุณาลองใหม่'));
     }
 
-    let prev = null;
-    if (db?.work_assignments) {
-      prev = await db.work_assignments.get(cleanId).catch(() => null);
-      if (data) {
-        await db.work_assignments.put(mergeWorkAssignmentRow(prev, data)).catch(() => {});
+    const savedData = data
+      ? {
+          ...data,
+          compensation_type:
+            data.compensation_type ??
+            updatePayload.compensation_type ??
+            prevRow?.compensation_type ??
+            'piece_rate',
+          attendance_id:
+            data.attendance_id !== undefined
+              ? data.attendance_id
+              : Object.prototype.hasOwnProperty.call(updatePayload, 'attendance_id')
+                ? updatePayload.attendance_id
+                : prevRow?.attendance_id ?? null,
+          attendance_date:
+            data.attendance_date !== undefined
+              ? data.attendance_date
+              : Object.prototype.hasOwnProperty.call(updatePayload, 'attendance_date')
+                ? updatePayload.attendance_date
+                : prevRow?.attendance_date ?? null
+        }
+      : data;
+
+    try {
+      const actorStaffId = await resolveCurrentActorStaffId(options?.actorStaffId);
+      const explicitNote = String(options?.note || '').trim();
+      const logNote =
+        explicitNote ||
+        buildWorkAssignmentEditSummary(prevRow, updatePayload, {
+          staffNameById: options?.staffNameById || {},
+          tutorialTitleById: options?.tutorialTitleById || {}
+        });
+      const changedFields = Object.keys(updatePayload).filter((k) => k !== 'updated_at');
+      const logMeta = { changed_fields: changedFields };
+      if (options?.actorName && String(options.actorName).trim()) {
+        logMeta.actor_name = String(options.actorName).trim();
       }
+      const { error: logErr } = await supabase.from('work_assignment_logs').insert({
+        assignment_id: cleanId,
+        actor_staff_id: actorStaffId || null,
+        actor_source: options?.actorSource || 'web',
+        action: options?.action || 'update',
+        from_status: prevRow?.status || null,
+        to_status: savedData?.status || prevRow?.status || null,
+        note: logNote,
+        meta: logMeta
+      });
+      if (logErr) {
+        console.warn('[workAssignmentService] audit log insert warning:', logErr);
+      }
+    } catch (logCatchErr) {
+      console.warn('[workAssignmentService] audit log insert error:', logCatchErr);
     }
 
-    const projectId = data?.project_id || prev?.project_id || null;
+    if (db?.work_assignments && savedData) {
+      await db.work_assignments.put(mergeWorkAssignmentRow(prev, savedData)).catch(() => {});
+    }
+
+    const projectId = savedData?.project_id || prevRow?.project_id || null;
     if (projectId) {
       recentProjectWorkSyncMap.set(projectId, Date.now());
     }
-    if (prev?.project_id && prev.project_id !== projectId) {
-      recentProjectWorkSyncMap.set(prev.project_id, Date.now());
+    if (prevRow?.project_id && prevRow.project_id !== projectId) {
+      recentProjectWorkSyncMap.set(prevRow.project_id, Date.now());
     }
     dispatchWorkHubUpdated({ action: 'update', id: cleanId, projectId, localOnly: true });
     broadcastWorkHubSync('work_assignments', {
@@ -649,10 +1086,130 @@ export async function updateWorkAssignment(id, patch = {}) {
       localOnly: true
     });
     dispatchPayrollUpdated({ source: 'work_assignment', action: 'update', id: cleanId });
-    return data;
+
+    if (Object.prototype.hasOwnProperty.call(patch, 'assignee_staff_id')) {
+      const nextAssignee = String(patch.assignee_staff_id || '').trim();
+      const prevAssignee = String(prevRow?.assignee_staff_id || '').trim();
+      if (nextAssignee && nextAssignee !== prevAssignee) {
+        dispatchWorkNotification({
+          eventType: 'new_assigned',
+          assignmentId: cleanId,
+          projectId,
+          assigneeStaffId: nextAssignee
+        }).catch(() => {});
+      }
+    }
+
+    const wasHeldDraft =
+      prevRow?.status === 'assigned' && !String(prevRow?.assignee_staff_id || '').trim();
+    const isNowOpenPool =
+      savedData?.status === 'open' && !String(savedData?.assignee_staff_id || '').trim();
+    if (wasHeldDraft && isNowOpenPool) {
+      dispatchWorkNotification({
+        eventType: 'new_open',
+        assignmentId: cleanId,
+        projectId,
+        assigneeStaffId: null
+      }).catch(() => {});
+    }
+
+    return savedData;
   } catch (err) {
     throw new Error(sanitizeUserError(err, 'ไม่สามารถบันทึกการแก้ไขงานได้ กรุณาลองใหม่'));
   }
+}
+
+/**
+ * Automatically links eligible zero-rate piece-rate tasks to an active daily-wage attendance record
+ * (both locally in Dexie and best-effort remotely on Supabase).
+ */
+export async function autoMatchDailyWageTasksForAttendance(attendanceRecord) {
+  if (!isActiveAttendanceForDailyWage(attendanceRecord)) {
+    return { matchedCount: 0 };
+  }
+
+  const staffId = String(attendanceRecord.staff_id || '').trim();
+  const workDate = String(attendanceRecord.work_date || '').slice(0, 10);
+  if (!staffId || !workDate) {
+    return { matchedCount: 0 };
+  }
+
+  let localMatchedCount = 0;
+  try {
+    if (db?.work_assignments) {
+      const staffTasks = await db.work_assignments
+        .where('assignee_staff_id')
+        .equals(staffId)
+        .toArray();
+      const matchedLocal = staffTasks.filter(
+        (row) =>
+          String(row?.assignee_staff_id || '').trim() === staffId &&
+          String(row?.assigned_date || '').slice(0, 10) === workDate &&
+          Number(row?.unit_rate || 0) === 0 &&
+          row?.compensation_type !== 'daily_wage' &&
+          !row?.attendance_id &&
+          !row?.is_voided &&
+          row?.status !== 'cancelled' &&
+          row?.status !== 'rejected'
+      );
+
+      if (matchedLocal.length > 0) {
+        const updatedRows = matchedLocal.map((row) => ({
+          ...row,
+          compensation_type: 'daily_wage',
+          attendance_id: attendanceRecord.id || null,
+          attendance_date: workDate
+        }));
+        await db.work_assignments.bulkPut(updatedRows).catch(() => {});
+        localMatchedCount = updatedRows.length;
+      }
+    }
+  } catch {
+    // Ignore local Dexie lookup/write errors
+  }
+
+  let remoteMatchedCount = 0;
+  if (supportsDailyWageColumns) {
+    try {
+      const { data: remoteUpdated, error: remoteError } = await supabase
+        .from('work_assignments')
+        .update({
+          compensation_type: 'daily_wage',
+          attendance_id: attendanceRecord.id || null,
+          attendance_date: workDate
+        })
+        .eq('assignee_staff_id', staffId)
+        .eq('assigned_date', workDate)
+        .eq('unit_rate', 0)
+        .eq('compensation_type', 'piece_rate')
+        .is('attendance_id', null)
+        .eq('is_voided', false)
+        .neq('status', 'cancelled')
+        .neq('status', 'rejected')
+        .select('id');
+
+      if (remoteError) {
+        if (isMissingDailyWageColumnError(remoteError)) {
+          supportsDailyWageColumns = false;
+        }
+      } else if (Array.isArray(remoteUpdated)) {
+        remoteMatchedCount = remoteUpdated.length;
+      }
+    } catch {
+      // Silently ignore RLS / missing-column / network errors
+    }
+  }
+
+  const matchedCount = Math.max(localMatchedCount, remoteMatchedCount);
+  if (matchedCount > 0) {
+    dispatchWorkHubUpdated({ action: 'auto_daily_wage', localOnly: true });
+    broadcastWorkHubSync('work_assignments', {
+      action: 'auto_daily_wage',
+      localOnly: true
+    });
+  }
+
+  return { matchedCount };
 }
 
 /**
@@ -749,6 +1306,26 @@ export async function claimWorkAssignment(assignmentId) {
   }
 }
 
+function formatWorkTransitionError(err, fallback) {
+  const raw = String(err?.message || err?.details || err?.hint || (typeof err === 'string' ? err : '')).trim();
+  if (/invalid transition from .+ via cancel/i.test(raw)) {
+    return 'ไม่สามารถยกเลิกงานในสถานะปัจจุบันได้ (กรุณารีเฟรชเพื่อดูสถานะล่าสุด)';
+  }
+  if (/cannot cancel a paid or settled task/i.test(raw)) {
+    return 'ไม่สามารถยกเลิกงานที่จ่ายเงินหรือปิดรอบจ่ายแล้วได้';
+  }
+  if (/invalid transition from/i.test(raw)) {
+    return 'ไม่สามารถเปลี่ยนสถานะงานในขั้นตอนนี้ได้ (สถานะอาจถูกอัปเดตไปแล้ว กรุณารีเฟรช)';
+  }
+  if (/forbidden:|unauthorized:/i.test(raw)) {
+    return 'คุณไม่มีสิทธิ์ดำเนินการในขั้นตอนนี้';
+  }
+  if (/work assignment not found/i.test(raw)) {
+    return 'ไม่พบข้อมูลงานนี้ในระบบ';
+  }
+  return sanitizeUserError(err, fallback);
+}
+
 /**
  * Executes a state machine transition via Postgres RPC `transition_work_assignment`.
  */
@@ -775,21 +1352,76 @@ export async function transitionWorkAssignment({
       p_source: 'web'
     });
 
+    let resolvedData = data;
     if (error) {
-      throw new Error(sanitizeUserError(error, 'ไม่สามารถอัปเดตสถานะงานได้ กรุณาลองใหม่'));
+      const errorMsg = String(error.message || '');
+      if (
+        cleanAction === 'cancel' &&
+        /invalid transition from (pending_review|waiting_payout) via cancel/i.test(errorMsg)
+      ) {
+        const fromStatusMatch =
+          errorMsg.match(/invalid transition from (\w+) via cancel/i)?.[1] || 'waiting_payout';
+        const nowIso = new Date().toISOString();
+        const { data: fallbackRow, error: fallbackError } = await supabase
+          .from('work_assignments')
+          .update({
+            status: 'cancelled',
+            payout_status: 'unpaid',
+            updated_at: nowIso
+          })
+          .eq('id', cleanId)
+          .in('status', ['pending_review', 'waiting_payout'])
+          .neq('payout_status', 'paid')
+          .is('settlement_id', null)
+          .select('id,project_id,status,effective_amount,payout_status')
+          .maybeSingle();
+
+        if (fallbackError) {
+          throw new Error(formatWorkTransitionError(fallbackError, 'ไม่สามารถยกเลิกงานได้ กรุณาลองใหม่'));
+        }
+        if (!fallbackRow) {
+          throw new Error('ไม่สามารถยกเลิกงานนี้ได้ เนื่องจากงานถูกจ่ายเงินแล้วหรือสถานะเปลี่ยนแปลงไปแล้ว');
+        }
+
+        try {
+          await supabase.from('work_assignment_logs').insert({
+            assignment_id: cleanId,
+            actor_source: 'web',
+            action: 'cancel',
+            from_status: fromStatusMatch,
+            to_status: 'cancelled',
+            note: String(note || ''),
+            meta: {}
+          });
+        } catch {
+          // Best-effort non-blocking audit log insert
+        }
+
+        resolvedData = {
+          ok: true,
+          id: cleanId,
+          project_id: fallbackRow.project_id,
+          from_status: fromStatusMatch,
+          to_status: fallbackRow.status || 'cancelled',
+          effective_amount: fallbackRow.effective_amount ?? 0,
+          payout_status: fallbackRow.payout_status || 'unpaid'
+        };
+      } else {
+        throw new Error(formatWorkTransitionError(error, 'ไม่สามารถอัปเดตสถานะงานได้ กรุณาลองใหม่'));
+      }
     }
 
-    let projectId = data?.project_id || null;
+    let projectId = resolvedData?.project_id || null;
     if (db?.work_assignments) {
       const prev = await db.work_assignments.get(cleanId).catch(() => null);
-      projectId = data?.project_id || prev?.project_id || null;
-      if (prev && data?.to_status) {
+      projectId = resolvedData?.project_id || prev?.project_id || null;
+      if (prev && resolvedData?.to_status) {
         await db.work_assignments
           .put({
             ...prev,
-            status: data.to_status,
-            effective_amount: data.effective_amount ?? prev.effective_amount,
-            payout_status: data.payout_status ?? prev.payout_status,
+            status: resolvedData.to_status,
+            effective_amount: resolvedData.effective_amount ?? prev.effective_amount,
+            payout_status: resolvedData.payout_status ?? prev.payout_status,
             assignee_staff_id:
               cleanAction === 'reassign'
                 ? newAssignee
@@ -809,14 +1441,14 @@ export async function transitionWorkAssignment({
       action: cleanAction,
       id: cleanId,
       projectId,
-      toStatus: data?.to_status,
+      toStatus: resolvedData?.to_status,
       localOnly: true
     });
     broadcastWorkHubSync('work_assignments', {
       action: cleanAction,
       id: cleanId,
       projectId,
-      toStatus: data?.to_status,
+      toStatus: resolvedData?.to_status,
       localOnly: true
     });
     dispatchPayrollUpdated({ source: 'work_assignment', action: cleanAction, id: cleanId });
@@ -831,9 +1463,9 @@ export async function transitionWorkAssignment({
       }).catch(() => {});
     }
 
-    return data;
+    return resolvedData;
   } catch (err) {
-    throw new Error(sanitizeUserError(err, 'ไม่สามารถอัปเดตสถานะงานได้ กรุณาลองใหม่'));
+    throw new Error(formatWorkTransitionError(err, 'ไม่สามารถอัปเดตสถานะงานได้ กรุณาลองใหม่'));
   }
 }
 
@@ -896,7 +1528,7 @@ export async function markWorkAssignmentRead(assignmentId, staffId = '') {
         .catch(() => {});
     }
 
-    dispatchWorkHubUpdated({ action: 'read', id: cleanId });
+    dispatchWorkHubUpdated({ action: 'read', id: cleanId, localOnly: true });
   } catch (err) {
     if (!isMissingResourceError(err)) {
       console.warn('[workAssignmentService] markWorkAssignmentRead error:', err);
@@ -905,28 +1537,20 @@ export async function markWorkAssignmentRead(assignmentId, staffId = '') {
 }
 
 /**
- * Non-blocking notification trigger to `/api/notifications/dispatch`.
+ * Non-blocking notification trigger to Supabase Edge Function `notifications-dispatch`.
  * Swallows network/HTTP failures with console.warn so UX is never interrupted.
  */
 export async function dispatchWorkNotification(payload) {
   try {
-    const token = await getAccessToken();
-    const headers = { 'Content-Type': 'application/json' };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    const response = await fetch('/api/notifications/dispatch', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload || {})
+    const { data, error } = await supabase.functions.invoke('notifications-dispatch', {
+      body: payload || {}
     });
 
-    if (!response.ok) {
-      console.warn('[workAssignmentService] notification dispatch status:', response.status);
+    if (error) {
+      console.warn('[workAssignmentService] notification dispatch warning:', error?.message || error);
       return null;
     }
-    return await response.json().catch(() => ({ ok: true }));
+    return data || { ok: true };
   } catch (err) {
     console.warn('[workAssignmentService] notification dispatch skipped:', err?.message || err);
     return null;
@@ -1272,16 +1896,24 @@ export async function generateStaffLineLinkCode({ staffId, botId }) {
   }
 }
 
+function extractLineUserId(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const embedded = /\b([UCR][0-9a-fA-F]{32})\b/.exec(trimmed);
+  if (embedded) return embedded[1];
+  return /^[UCR][A-Za-z0-9_-]{8,63}$/.test(trimmed) ? trimmed : '';
+}
+
 export async function bindStaffLineUserId({ staffId, botId, lineUserId, displayName = '' } = {}) {
   const cleanStaffId = String(staffId || '').trim();
   const cleanBotId = String(botId || '').trim();
-  const cleanLineUserId = String(lineUserId || '').trim();
+  const cleanLineUserId = extractLineUserId(lineUserId);
 
   if (!cleanStaffId || !cleanBotId) {
     throw new Error('กรุณาเลือกพนักงานและ LINE Bot ก่อนผูกบัญชี');
   }
 
-  if (!/^[UCR][A-Za-z0-9_-]{8,63}$/.test(cleanLineUserId)) {
+  if (!cleanLineUserId) {
     throw new Error(
       'รูปแบบ LINE User ID ไม่ถูกต้อง (ควรขึ้นต้นด้วย U เช่น U1234567890abcdef...)'
     );
@@ -1409,27 +2041,11 @@ export async function deleteDiscordWebhook(id) {
 export async function sendTestNotification({ channel, botId, webhookId } = {}) {
   const eventType = channel === 'discord' ? 'test_discord' : 'test_line';
   try {
-    const token = await getAccessToken();
-    const headers = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-
-    const response = await fetch('/api/notifications/dispatch', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        eventType,
-        botId: botId || null,
-        webhookId: webhookId || null
-      })
+    return await invokeEdgeFunction('notifications-dispatch', {
+      eventType,
+      botId: botId || null,
+      webhookId: webhookId || null
     });
-
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || body?.ok === false) {
-      throw new Error(
-        sanitizeUserError(body?.error || body?.message, 'ส่งข้อความทดสอบไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า')
-      );
-    }
-    return body;
   } catch (err) {
     throw new Error(
       sanitizeUserError(err, 'ส่งข้อความทดสอบไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า')
@@ -1439,24 +2055,23 @@ export async function sendTestNotification({ channel, botId, webhookId } = {}) {
 
 export async function triggerDiscordDailySummary() {
   try {
-    const token = await getAccessToken();
-    const headers = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-
-    const response = await fetch('/api/notifications/discord-summary', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({})
-    });
-
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || body?.ok === false) {
-      throw new Error(
-        sanitizeUserError(body?.error || body?.message, 'ไม่สามารถส่งสรุปรายวันไปยัง Discord ได้')
-      );
-    }
-    return body;
+    return await invokeEdgeFunction('discord-summary', {});
   } catch (err) {
     throw new Error(sanitizeUserError(err, 'ไม่สามารถส่งสรุปรายวันไปยัง Discord ได้'));
+  }
+}
+
+export async function syncLineBotQuotas(botId = null) {
+  try {
+    const res = await invokeEdgeFunction('notifications-dispatch', {
+      eventType: 'sync_line_quota',
+      botId: botId || null
+    });
+    return {
+      ok: true,
+      quotas: Array.isArray(res?.quotas) ? res.quotas : []
+    };
+  } catch {
+    return { ok: false, quotas: [] };
   }
 }

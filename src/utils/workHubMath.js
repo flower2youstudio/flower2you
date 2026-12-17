@@ -37,6 +37,14 @@ const THAI_MONTHS_SHORT = [
   'ธ.ค.'
 ];
 
+export const COMPENSATION_TYPES = {
+  PIECE_RATE: 'piece_rate',
+  DAILY_WAGE: 'daily_wage'
+};
+
+const ACTIVE_ATTENDANCE_STATUSES = new Set(['pending', 'present', 'late', 'half_day']);
+const CONFIRMED_ATTENDANCE_STATUSES = new Set(['present', 'late', 'half_day']);
+
 export const WORK_STATUS_ORDER = [
   'open',
   'assigned',
@@ -132,6 +140,30 @@ export const WORK_STATUS_META = {
     countsInPayroll: false
   }
 };
+
+export function isHeldForAssignTask(task) {
+  return Boolean(
+    task &&
+      String(task.status || '').trim() === 'assigned' &&
+      !String(task.assignee_staff_id || '').trim()
+  );
+}
+
+export function getTaskStatusMeta(task) {
+  if (isHeldForAssignTask(task)) {
+    return {
+      code: 'assigned',
+      isHeldForAssign: true,
+      label: 'ลงงานไว้ (รอจ่ายงาน)',
+      shortLabel: 'รอจ่ายงาน',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+      dotClass: 'bg-slate-500',
+      countsInExpense: true,
+      countsInPayroll: false
+    };
+  }
+  return WORK_STATUS_META[task?.status] || WORK_STATUS_META.open;
+}
 
 function roundCurrency(value) {
   const num = Number(value);
@@ -465,4 +497,553 @@ export function isSameStaffIdentity(targetStaffId, userProfile, staffList = []) 
   }
 
   return candidates.has(target);
+}
+
+/**
+ * Validates that a media URL is a non-empty remote URL (rejects inline data:/blob: URIs).
+ */
+export function isSafeRemoteMediaUrl(url) {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('data:') || lower.startsWith('blob:')) return '';
+  return trimmed;
+}
+
+/**
+ * Extracts a standard YouTube hqdefault thumbnail URL from watch/shorts/embed/youtu.be URLs.
+ */
+export function extractYoutubeThumbUrl(rawUrl) {
+  const clean = isSafeRemoteMediaUrl(rawUrl);
+  if (!clean) return '';
+
+  const patterns = [
+    /(?:^|\/\/)(?:www\.|m\.)?youtu\.be\/([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i,
+    /(?:^|\/\/)(?:www\.|m\.)?youtube\.com\/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})(?:[&#]|$)/i,
+    /(?:^|\/\/)(?:www\.|m\.)?youtube\.com\/shorts\/([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i,
+    /(?:^|\/\/)(?:www\.|m\.)?youtube\.com\/embed\/([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i
+  ];
+
+  for (const re of patterns) {
+    const match = re.exec(clean);
+    if (match && match[1]) {
+      return `https://i.ytimg.com/vi/${match[1]}/hqdefault.jpg`;
+    }
+  }
+  return '';
+}
+
+function extractImageFromMediaList(mediaList) {
+  if (!Array.isArray(mediaList) || mediaList.length === 0) return null;
+
+  for (const m of mediaList) {
+    if (m?.type === 'image') {
+      const url = isSafeRemoteMediaUrl(m?.url);
+      if (url) return { url, isVideo: false };
+    }
+  }
+
+  for (const m of mediaList) {
+    if (m?.type === 'youtube') {
+      const url = isSafeRemoteMediaUrl(m?.thumbnail_url) || extractYoutubeThumbUrl(m?.url);
+      if (url) return { url, isVideo: true };
+    }
+  }
+
+  for (const m of mediaList) {
+    if (m?.type === 'drive_video') {
+      const driveId = String(m?.drive_file_id || '').trim();
+      const fallbackDriveThumb = driveId
+        ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w800`
+        : '';
+      const url = isSafeRemoteMediaUrl(m?.thumbnail_url) || isSafeRemoteMediaUrl(fallbackDriveThumb);
+      if (url) return { url, isVideo: true };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves the best display image/thumbnail for a TaskCard in strict priority order.
+ */
+export function resolveTaskCardMedia(
+  task,
+  { tutorialById = {}, projectImageById = {}, includeProjectFallback = false } = {}
+) {
+  if (!task || typeof task !== 'object') {
+    return { url: '', isVideo: false, source: 'none' };
+  }
+
+  // 1. Task media snapshot
+  const fromTaskMedia = extractImageFromMediaList(task.media_snapshot);
+  if (fromTaskMedia) {
+    return { ...fromTaskMedia, source: 'task_media' };
+  }
+
+  // 2. Task steps snapshot
+  if (Array.isArray(task.steps_snapshot)) {
+    for (const step of task.steps_snapshot) {
+      const url = isSafeRemoteMediaUrl(step?.image_url);
+      if (url) return { url, isVideo: false, source: 'task_step' };
+    }
+  }
+
+  // 3. Linked tutorial
+  const tutorialKey = task.tutorial_id ? String(task.tutorial_id) : '';
+  const tutorial = tutorialKey && tutorialById ? tutorialById[tutorialKey] : null;
+  if (tutorial && typeof tutorial === 'object') {
+    const fromTutorialMedia = extractImageFromMediaList(tutorial.media_items);
+    if (fromTutorialMedia) {
+      return { ...fromTutorialMedia, source: 'tutorial' };
+    }
+    if (Array.isArray(tutorial.steps)) {
+      for (const step of tutorial.steps) {
+        const url = isSafeRemoteMediaUrl(step?.image_url);
+        if (url) return { url, isVideo: false, source: 'tutorial' };
+      }
+    }
+  }
+
+  // 4. Task submission images
+  if (Array.isArray(task.submission_images)) {
+    for (const entry of task.submission_images) {
+      const raw = typeof entry === 'string' ? entry : entry?.url;
+      const url = isSafeRemoteMediaUrl(raw);
+      if (url) return { url, isVideo: false, source: 'submission' };
+    }
+  }
+
+  // 5. Optional project cover fallback (opt-in only)
+  if (includeProjectFallback === true) {
+    const projectKey = task.project_id ? String(task.project_id) : '';
+    const rawProjectImage = projectKey && projectImageById ? projectImageById[projectKey] : '';
+    const projectUrl = isSafeRemoteMediaUrl(rawProjectImage);
+    if (projectUrl) {
+      return { url: projectUrl, isVideo: false, source: 'project' };
+    }
+  }
+
+  return { url: '', isVideo: false, source: 'none' };
+}
+
+const UNASSIGNED_PROJECT_KEY = '__unassigned__';
+const UNASSIGNED_PROJECT_NAME = 'งานทั่วไป (ไม่ระบุโปรเจกต์)';
+
+function createEmptyGroupCounts() {
+  return {
+    total: 0,
+    open: 0,
+    assigned: 0,
+    rejected: 0,
+    in_progress: 0,
+    pending_review: 0,
+    revision_requested: 0,
+    waiting_payout: 0,
+    paid: 0,
+    cancelled: 0
+  };
+}
+
+/**
+ * Groups tasks under their parent Project preserving stable first-seen order,
+ * placing tasks with empty project_id in a fallback group at the end.
+ * Strictly strips/excludes all project financial fields.
+ */
+export function groupTasksByProject(tasks = [], { projectMetaById = {} } = {}) {
+  if (!Array.isArray(tasks) || tasks.length === 0) return [];
+
+  const groupsByKey = new Map();
+  let unassignedGroup = null;
+
+  for (const task of tasks) {
+    if (!task || typeof task !== 'object') continue;
+    const rawProjectId = String(task.project_id || '').trim();
+    const isUnassigned = !rawProjectId;
+
+    let group;
+    if (isUnassigned) {
+      if (!unassignedGroup) {
+        unassignedGroup = {
+          key: UNASSIGNED_PROJECT_KEY,
+          projectId: '',
+          projectName: UNASSIGNED_PROJECT_NAME,
+          deliveryDateDisplay: '',
+          projectImage: '',
+          tasks: [],
+          counts: createEmptyGroupCounts()
+        };
+      }
+      group = unassignedGroup;
+    } else {
+      group = groupsByKey.get(rawProjectId);
+      if (!group) {
+        const meta = projectMetaById?.[rawProjectId] || {};
+        group = {
+          key: rawProjectId,
+          projectId: rawProjectId,
+          projectName:
+            String(task.project_name || '').trim() ||
+            String(meta.name || '').trim() ||
+            rawProjectId ||
+            UNASSIGNED_PROJECT_NAME,
+          deliveryDateDisplay:
+            String(task.delivery_date_display || '').trim() ||
+            String(meta.deliveryDateDisplay || '').trim() ||
+            '',
+          projectImage: isSafeRemoteMediaUrl(meta.image) || '',
+          tasks: [],
+          counts: createEmptyGroupCounts()
+        };
+        groupsByKey.set(rawProjectId, group);
+      } else {
+        if (group.projectName === rawProjectId && task.project_name) {
+          group.projectName = String(task.project_name).trim() || group.projectName;
+        }
+        if (!group.deliveryDateDisplay && task.delivery_date_display) {
+          group.deliveryDateDisplay = String(task.delivery_date_display).trim();
+        }
+      }
+    }
+
+    group.tasks.push(task);
+    group.counts.total += 1;
+    const st = String(task.status || 'open').trim();
+    if (Object.prototype.hasOwnProperty.call(group.counts, st)) {
+      group.counts[st] += 1;
+    }
+  }
+
+  const result = Array.from(groupsByKey.values());
+  if (unassignedGroup) {
+    result.push(unassignedGroup);
+  }
+  return result;
+}
+
+function formatMoneyThb(value) {
+  return `฿${Number(value || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 })}`;
+}
+
+function formatDateBe(value) {
+  if (!value) return 'ไม่ระบุ';
+  const str = String(value).trim();
+  if (!str) return 'ไม่ระบุ';
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+  if (ymd) {
+    const y = Number(ymd[1]);
+    return `${ymd[3]}/${ymd[2]}/${y + 543}`;
+  }
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return str;
+  const d = String(parsed.getDate()).padStart(2, '0');
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const y = parsed.getFullYear() + 543;
+  return `${d}/${m}/${y}`;
+}
+
+function formatDateTimeBe(value) {
+  if (!value) return 'ไม่ระบุ';
+  const str = String(value).trim();
+  if (!str) return 'ไม่ระบุ';
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return formatDateBe(str);
+  const d = String(parsed.getDate()).padStart(2, '0');
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const y = parsed.getFullYear() + 543;
+  const hh = String(parsed.getHours()).padStart(2, '0');
+  const mm = String(parsed.getMinutes()).padStart(2, '0');
+  return `${d}/${m}/${y} ${hh}:${mm}`;
+}
+
+function normalizeDeadlineMinute(value) {
+  if (!value) return null;
+  const str = String(value).trim();
+  if (!str) return null;
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return str;
+  return parsed.toISOString().slice(0, 16);
+}
+
+/**
+ * Builds a concise Thai human-readable audit log summary describing field changes
+ * between `prevRow` and `nextPatch`.
+ */
+export function buildWorkAssignmentEditSummary(prevRow, nextPatch = {}, options = {}) {
+  if (!nextPatch || typeof nextPatch !== 'object') {
+    return 'แก้ไขรายละเอียดงาน';
+  }
+
+  const { staffNameById = {}, tutorialTitleById = {} } = options || {};
+  const hasKey = (key) => Object.prototype.hasOwnProperty.call(nextPatch, key);
+  const parts = [];
+
+  if (hasKey('status') || (prevRow?.status && hasKey('assignee_staff_id'))) {
+    const oldStatusLabel = prevRow?.status ? getTaskStatusMeta(prevRow).label : '-';
+    const nextAssigneeForStatus = hasKey('assignee_staff_id')
+      ? nextPatch.assignee_staff_id
+      : prevRow?.assignee_staff_id;
+    const nextStatusForMeta = hasKey('status') ? nextPatch.status : prevRow?.status;
+    const newStatusLabel = nextStatusForMeta
+      ? getTaskStatusMeta({
+          status: nextStatusForMeta,
+          assignee_staff_id: nextAssigneeForStatus
+        }).label
+      : '-';
+    if (oldStatusLabel !== newStatusLabel) {
+      parts.push(`สถานะ: ${oldStatusLabel} → ${newStatusLabel}`);
+    }
+  }
+
+  if (hasKey('title')) {
+    const prevTitle = String(prevRow?.title || '').trim();
+    const nextTitle = String(nextPatch.title || '').trim();
+    if (prevTitle !== nextTitle) {
+      parts.push(`ชื่องาน: ${prevTitle || '-'} → ${nextTitle || '-'}`);
+    }
+  }
+
+  if (hasKey('assignee_staff_id')) {
+    const prevId = String(prevRow?.assignee_staff_id || '').trim();
+    const nextId = String(nextPatch.assignee_staff_id || '').trim();
+    if (prevId !== nextId) {
+      const oldName = prevId ? staffNameById[prevId] || prevId : 'งานว่าง';
+      const newName = nextId ? staffNameById[nextId] || nextId : 'งานว่าง';
+      parts.push(`ผู้รับผิดชอบ: ${oldName} → ${newName}`);
+    }
+  }
+
+  const hasQty = hasKey('quantity');
+  const hasUnit = hasKey('unit_label');
+  const prevUnit = String(prevRow?.unit_label || 'ชิ้น');
+  const nextUnit = String((hasUnit ? nextPatch.unit_label : prevRow?.unit_label) || 'ชิ้น');
+
+  if (hasQty || hasUnit) {
+    const oldQty = Number(prevRow?.quantity ?? 1);
+    const newQty = Number(hasQty ? (nextPatch.quantity ?? prevRow?.quantity ?? 1) : (prevRow?.quantity ?? 1));
+    if (oldQty !== newQty || prevUnit !== nextUnit) {
+      parts.push(`จำนวน: ${oldQty} ${prevUnit} → ${newQty} ${nextUnit}`);
+    }
+  }
+
+  if (hasKey('unit_rate')) {
+    const oldRate = Number(prevRow?.unit_rate ?? 0);
+    const newRate = Number(nextPatch.unit_rate ?? 0);
+    if (oldRate !== newRate) {
+      parts.push(`ค่าตอบแทน: ${formatMoneyThb(oldRate)} → ${formatMoneyThb(newRate)}/${nextUnit}`);
+    }
+  }
+
+  if (hasKey('compensation_type')) {
+    const prevType = String(prevRow?.compensation_type || COMPENSATION_TYPES.PIECE_RATE);
+    const nextType = String(nextPatch.compensation_type || COMPENSATION_TYPES.PIECE_RATE);
+    if (prevType !== nextType) {
+      const oldLabel = prevType === COMPENSATION_TYPES.DAILY_WAGE ? 'ค่าตอบแทนรายวัน' : 'รายชิ้น';
+      const newLabel = nextType === COMPENSATION_TYPES.DAILY_WAGE ? 'ค่าตอบแทนรายวัน' : 'รายชิ้น';
+      parts.push(`รูปแบบค่าตอบแทน: ${oldLabel} → ${newLabel}`);
+    }
+  }
+
+  if (hasKey('attendance_date')) {
+    const oldDate = String(prevRow?.attendance_date || '').trim().slice(0, 10);
+    const newDate = String(nextPatch.attendance_date || '').trim().slice(0, 10);
+    if (oldDate !== newDate) {
+      parts.push(`วันเข้างานที่จับคู่: ${oldDate || 'ไม่ระบุ'} → ${newDate || 'ไม่ระบุ'}`);
+    }
+  }
+
+  if (hasKey('assigned_date')) {
+    const prevYmd = String(prevRow?.assigned_date || '').trim().slice(0, 10);
+    const nextYmd = String(nextPatch.assigned_date || '').trim().slice(0, 10);
+    if (prevYmd !== nextYmd) {
+      parts.push(`วันที่จ่ายงาน: ${formatDateBe(prevYmd)} → ${formatDateBe(nextYmd)}`);
+    }
+  }
+
+  if (hasKey('deadline_at')) {
+    const prevDl = normalizeDeadlineMinute(prevRow?.deadline_at);
+    const nextDl = normalizeDeadlineMinute(nextPatch.deadline_at);
+    if (prevDl !== nextDl) {
+      parts.push(
+        `กำหนดส่ง: ${formatDateTimeBe(prevRow?.deadline_at)} → ${formatDateTimeBe(nextPatch.deadline_at)}`
+      );
+    }
+  }
+
+  if (hasKey('tutorial_id')) {
+    const prevTutId = String(prevRow?.tutorial_id || '').trim();
+    const nextTutId = String(nextPatch.tutorial_id || '').trim();
+    if (prevTutId !== nextTutId) {
+      const oldTut = prevTutId ? tutorialTitleById[prevTutId] || prevTutId : 'ไม่ระบุ';
+      const newTut = nextTutId ? tutorialTitleById[nextTutId] || nextTutId : 'ไม่ระบุ';
+      parts.push(`ตัวอย่างสอนทำ: ${oldTut} → ${newTut}`);
+    }
+  }
+
+  if (hasKey('description')) {
+    const prevDesc = String(prevRow?.description || '').trim();
+    const nextDesc = String(nextPatch.description || '').trim();
+    if (prevDesc !== nextDesc) {
+      parts.push('รายละเอียดงานถูกปรับปรุง');
+    }
+  }
+
+  if (hasKey('media_snapshot')) {
+    const oldLen = Array.isArray(prevRow?.media_snapshot) ? prevRow.media_snapshot.length : 0;
+    const newLen = Array.isArray(nextPatch.media_snapshot) ? nextPatch.media_snapshot.length : 0;
+    if (oldLen !== newLen) {
+      parts.push(`รูปภาพย่อย: ${oldLen} → ${newLen} รายการ`);
+    }
+  }
+
+  return parts.length > 0 ? parts.join(' · ') : 'แก้ไขรายละเอียดงาน';
+}
+
+export function isActiveAttendanceForDailyWage(rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  const status = String(rec.status || '').trim();
+  if (!ACTIVE_ATTENDANCE_STATUSES.has(status)) return false;
+  return Boolean(String(rec.clock_in || '').trim()) || CONFIRMED_ATTENDANCE_STATUSES.has(status);
+}
+
+export function formatAttendanceMatchLabel(att, fallbackDate = '') {
+  if (att && typeof att === 'object') {
+    const dateStr = formatDateBe(att.work_date || fallbackDate);
+    const clockIn = String(att.clock_in || '').trim();
+    const clockOut = String(att.clock_out || '').trim();
+    const isPending = String(att.status || '').trim() === 'pending';
+
+    let timePart = '';
+    if (clockIn && clockOut) {
+      timePart = `${clockIn}–${clockOut}`;
+    } else if (clockIn) {
+      timePart = `เข้า ${clockIn}`;
+    }
+
+    const details = [timePart, isPending ? 'รอยืนยัน' : ''].filter(Boolean).join(' · ');
+    return details ? `${dateStr} (${details})` : dateStr;
+  }
+
+  if (fallbackDate) {
+    return formatDateBe(fallbackDate);
+  }
+
+  return '';
+}
+
+export function resolveTaskCompensation(task, attendanceRecords = []) {
+  if (!task || typeof task !== 'object') {
+    return {
+      mode: COMPENSATION_TYPES.PIECE_RATE,
+      isDailyWage: false,
+      isPendingRate: false,
+      matchedAttendance: null,
+      attendanceDate: '',
+      attendanceLabel: '',
+      isAutoMatched: false
+    };
+  }
+
+  if (task.status === 'rejected' || task.status === 'cancelled') {
+    const isDaily = task.compensation_type === COMPENSATION_TYPES.DAILY_WAGE;
+    return {
+      mode: isDaily ? COMPENSATION_TYPES.DAILY_WAGE : COMPENSATION_TYPES.PIECE_RATE,
+      isDailyWage: isDaily,
+      isPendingRate: false,
+      matchedAttendance: null,
+      attendanceDate: String(task.attendance_date || '').slice(0, 10),
+      attendanceLabel: task.attendance_date ? formatDateBe(task.attendance_date) : '',
+      isAutoMatched: false
+    };
+  }
+
+  const rate = Number(task.unit_rate || 0);
+  const qty = Number(task.quantity || 1);
+  const rawTotal = Number(task.total_amount ?? qty * rate);
+
+  if (rate > 0 || rawTotal > 0) {
+    return {
+      mode: COMPENSATION_TYPES.PIECE_RATE,
+      isDailyWage: false,
+      isPendingRate: false,
+      matchedAttendance: null,
+      attendanceDate: '',
+      attendanceLabel: '',
+      isAutoMatched: false
+    };
+  }
+
+  const attById = new Map();
+  const attByStaffDate = new Map();
+  const activeRecords = (Array.isArray(attendanceRecords) ? attendanceRecords : []).filter(
+    isActiveAttendanceForDailyWage
+  );
+
+  for (const r of activeRecords) {
+    if (r.id) {
+      attById.set(String(r.id), r);
+    }
+    const staffKey = String(r.staff_id || '').trim();
+    const dateKey = String(r.work_date || '').slice(0, 10);
+    if (staffKey && dateKey) {
+      attByStaffDate.set(`${staffKey}::${dateKey}`, r);
+    }
+  }
+
+  if (task.compensation_type === COMPENSATION_TYPES.DAILY_WAGE) {
+    let matchedAttendance = null;
+    if (task.attendance_id) {
+      matchedAttendance = attById.get(String(task.attendance_id)) || null;
+    }
+    if (!matchedAttendance && task.assignee_staff_id) {
+      const lookupDate = String(task.attendance_date || task.assigned_date || '').slice(0, 10);
+      if (lookupDate) {
+        matchedAttendance =
+          attByStaffDate.get(`${String(task.assignee_staff_id).trim()}::${lookupDate}`) || null;
+      }
+    }
+    const attDate = matchedAttendance?.work_date
+      ? String(matchedAttendance.work_date).slice(0, 10)
+      : String(task.attendance_date || '').slice(0, 10);
+
+    return {
+      mode: COMPENSATION_TYPES.DAILY_WAGE,
+      isDailyWage: true,
+      isPendingRate: false,
+      matchedAttendance: matchedAttendance || null,
+      attendanceDate: attDate,
+      attendanceLabel: formatAttendanceMatchLabel(matchedAttendance, attDate),
+      isAutoMatched: false
+    };
+  }
+
+  if (task.assignee_staff_id && task.assigned_date) {
+    const sameDayAtt =
+      attByStaffDate.get(
+        `${String(task.assignee_staff_id).trim()}::${String(task.assigned_date).slice(0, 10)}`
+      ) || null;
+    if (sameDayAtt) {
+      const attDate = String(sameDayAtt.work_date).slice(0, 10);
+      return {
+        mode: COMPENSATION_TYPES.DAILY_WAGE,
+        isDailyWage: true,
+        isPendingRate: false,
+        matchedAttendance: sameDayAtt,
+        attendanceDate: attDate,
+        attendanceLabel: formatAttendanceMatchLabel(sameDayAtt, attDate),
+        isAutoMatched: true
+      };
+    }
+  }
+
+  return {
+    mode: 'pending_rate',
+    isDailyWage: false,
+    isPendingRate: true,
+    matchedAttendance: null,
+    attendanceDate: '',
+    attendanceLabel: '',
+    isAutoMatched: false
+  };
 }

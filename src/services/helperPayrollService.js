@@ -895,26 +895,18 @@ export async function settleHelperBalance(rawInput) {
     }
   }
 
-  if (workAssignmentIds.length > 0) {
+  if (workAssignmentIds.length > 0 && typeof supabase?.functions?.invoke === 'function') {
     void (async () => {
       try {
-        if (typeof fetch !== 'function') return;
-        const sessionRes = await supabase?.auth?.getSession?.();
-        const accessToken = sessionRes?.data?.session?.access_token;
-        if (!accessToken) return;
-        await fetch('/api/notifications/dispatch', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`
-          },
-          body: JSON.stringify({
+        await supabase.functions.invoke('notifications-dispatch', {
+          body: {
             eventType: 'paid',
+            assignmentId: workAssignmentIds[0] || null,
             assignmentIds: workAssignmentIds,
-            voucherNo,
+            voucherNumber: voucherNo,
             amount: amt,
             recipientStaffId: sid
-          })
+          }
         });
       } catch {
         // Best-effort non-blocking notification dispatch

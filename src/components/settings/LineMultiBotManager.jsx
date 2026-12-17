@@ -36,7 +36,8 @@ import {
   generateStaffLineLinkCode,
   bindStaffLineUserId,
   unlinkStaffLineBinding,
-  sendTestNotification
+  sendTestNotification,
+  syncLineBotQuotas
 } from '../../services/workAssignmentService.js';
 import { db } from '../../services/db.js';
 import { lineBotFormSchema } from '../../schemas/workHubSchema.js';
@@ -74,6 +75,24 @@ const ROUTING_MODE_OPTIONS = [
 ];
 
 const LINE_USER_ID_REGEX = /^[UCR][A-Za-z0-9_-]{8,63}$/;
+const EMBEDDED_LINE_USER_ID_REGEX = /\b([UCR][0-9a-fA-F]{32})\b/;
+
+function extractLineUserId(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const embedded = EMBEDDED_LINE_USER_ID_REGEX.exec(trimmed);
+  if (embedded) return embedded[1];
+  return LINE_USER_ID_REGEX.test(trimmed) ? trimmed : '';
+}
+
+function cleanPastedLineUserId(raw) {
+  const text = String(raw || '');
+  if (/\s/.test(text.trim())) {
+    const embedded = EMBEDDED_LINE_USER_ID_REGEX.exec(text);
+    if (embedded) return embedded[1];
+  }
+  return text;
+}
 
 function createEmptyBotForm() {
   return {
@@ -84,7 +103,7 @@ function createEmptyBotForm() {
     qr_drive_file_id: '',
     channel_access_token: '',
     channel_secret: '',
-    routing_mode: 'assigned_staff',
+    routing_mode: 'shared_pool',
     linked_staff_id: '',
     initial_line_user_id: '',
     monthly_push_limit: 300,
@@ -161,6 +180,8 @@ export default function LineMultiBotManager({
   const [copiedKey, setCopiedKey] = useState('');
   const [savingEventsBotId, setSavingEventsBotId] = useState('');
   const [testingBotId, setTestingBotId] = useState('');
+  const [liveQuotaByBot, setLiveQuotaByBot] = useState({});
+  const [syncingQuotaBotId, setSyncingQuotaBotId] = useState('');
 
   // Account binding state per bot
   const [selectedBindStaffByBot, setSelectedBindStaffByBot] = useState({});
@@ -169,6 +190,7 @@ export default function LineMultiBotManager({
   const [generatedCodeByBot, setGeneratedCodeByBot] = useState({});
   const [manualLineIdByBot, setManualLineIdByBot] = useState({});
   const [bindingManualBotId, setBindingManualBotId] = useState('');
+  const [expandedBindFormByBot, setExpandedBindFormByBot] = useState({});
 
   // Modals & confirm dialogs
   const [qrModalBot, setQrModalBot] = useState(null);
@@ -189,17 +211,20 @@ export default function LineMultiBotManager({
 
   const qrFileInputRef = useRef(null);
   const copyTimerRef = useRef(null);
+  const onToastRef = useRef(onToast);
+  const hasLoadedOnceRef = useRef(false);
 
-  const notify = useCallback(
-    (message, type = 'info') => {
-      if (typeof onToast === 'function') {
-        onToast(message, type);
-      } else {
-        setLocalToast({ message, type });
-      }
-    },
-    [onToast]
-  );
+  useEffect(() => {
+    onToastRef.current = onToast;
+  }, [onToast]);
+
+  const notify = useCallback((message, type = 'info') => {
+    if (typeof onToastRef.current === 'function') {
+      onToastRef.current(message, type);
+    } else {
+      setLocalToast({ message, type });
+    }
+  }, []);
 
   // Read-only staff fallback from local directory when prop is empty
   useEffect(() => {
@@ -267,28 +292,74 @@ export default function LineMultiBotManager({
     [staffMap]
   );
 
+  const syncLiveQuotas = useCallback(
+    async (targetBotId = null, { showToastOnManual = false } = {}) => {
+      setSyncingQuotaBotId(targetBotId || '__all__');
+      try {
+        const res = await syncLineBotQuotas(targetBotId);
+        if (res?.ok && Array.isArray(res.quotas) && res.quotas.length > 0) {
+          const byId = {};
+          for (const q of res.quotas) {
+            if (q?.botId) {
+              byId[q.botId] = q;
+            }
+          }
+          setLiveQuotaByBot((prev) => ({ ...prev, ...byId }));
+          setBots((prev) =>
+            prev.map((b) => {
+              const q = byId[b.id];
+              if (!q) return b;
+              return {
+                ...b,
+                monthly_push_count: q.used,
+                monthly_push_limit: q.limit ?? b.monthly_push_limit
+              };
+            })
+          );
+          if (showToastOnManual) {
+            notify('อัปเดตโควต้าล่าสุดจาก LINE เรียบร้อยแล้ว', 'success');
+          }
+        } else if (showToastOnManual) {
+          notify('ยังไม่สามารถดึงโควต้าสดจาก LINE ได้ในขณะนี้', 'warning');
+        }
+      } catch {
+        if (showToastOnManual) {
+          notify('ยังไม่สามารถดึงโควต้าสดจาก LINE ได้ในขณะนี้', 'warning');
+        }
+      } finally {
+        setSyncingQuotaBotId('');
+      }
+    },
+    [notify]
+  );
+
   const loadAll = useCallback(
     async ({ silent = false } = {}) => {
-      if (silent) {
-        setIsRefreshing(true);
-      } else {
+      if (!silent && !hasLoadedOnceRef.current) {
         setIsLoading(true);
+      } else {
+        setIsRefreshing(true);
       }
       try {
         const [botRows, bindingRows] = await Promise.all([
           fetchLineBots(),
           fetchStaffLineBindings()
         ]);
-        setBots(Array.isArray(botRows) ? botRows : []);
+        const safeBots = Array.isArray(botRows) ? botRows : [];
+        setBots(safeBots);
         setBindings(Array.isArray(bindingRows) ? bindingRows : []);
+        if (safeBots.length > 0) {
+          syncLiveQuotas(null).catch(() => {});
+        }
       } catch (err) {
         notify(sanitizeUserError(err, 'ไม่สามารถโหลดรายการ LINE Bot ได้'), 'error');
       } finally {
+        hasLoadedOnceRef.current = true;
         setIsLoading(false);
         setIsRefreshing(false);
       }
     },
-    [notify]
+    [notify, syncLiveQuotas]
   );
 
   useEffect(() => {
@@ -447,17 +518,20 @@ export default function LineMultiBotManager({
       is_active: Boolean(formState.is_active)
     };
 
-    const trimmedInitialLineUserId =
+    const rawInitialLineUserId =
       formState.routing_mode === 'assigned_staff'
         ? String(formState.initial_line_user_id || '').trim()
         : '';
+    const trimmedInitialLineUserId = rawInitialLineUserId
+      ? extractLineUserId(rawInitialLineUserId)
+      : '';
 
-    if (trimmedInitialLineUserId) {
+    if (rawInitialLineUserId) {
       if (!formState.linked_staff_id) {
         setFormError('กรุณาเลือกพนักงานก่อนใส่ LINE User ID');
         return;
       }
-      if (!LINE_USER_ID_REGEX.test(trimmedInitialLineUserId)) {
+      if (!trimmedInitialLineUserId) {
         setFormError(
           'รูปแบบ LINE User ID ไม่ถูกต้อง (ต้องขึ้นต้นด้วย U, C หรือ R เช่น U1234567890abcdef...)'
         );
@@ -545,6 +619,7 @@ export default function LineMultiBotManager({
     try {
       await sendTestNotification({ channel: 'line', botId: bot.id });
       notify(`ส่งข้อความทดสอบผ่าน "${bot.name}" เรียบร้อยแล้ว`, 'success');
+      syncLiveQuotas(bot.id).catch(() => {});
     } catch (err) {
       notify(sanitizeUserError(err, 'ส่งข้อความทดสอบไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า'), 'error');
     } finally {
@@ -618,13 +693,14 @@ export default function LineMultiBotManager({
       return;
     }
 
-    const lineUserId = String(manualLineIdByBot[bot.id] || '').trim();
-    if (!lineUserId) {
+    const rawLineInput = String(manualLineIdByBot[bot.id] || '').trim();
+    if (!rawLineInput) {
       notify('กรุณากรอก LINE User ID (Chat ID) ก่อนผูกบัญชี', 'warning');
       return;
     }
 
-    if (!LINE_USER_ID_REGEX.test(lineUserId)) {
+    const lineUserId = extractLineUserId(rawLineInput);
+    if (!lineUserId) {
       notify(
         'รูปแบบ LINE User ID ไม่ถูกต้อง (ต้องขึ้นต้นด้วย U, C หรือ R เช่น U1234567890abcdef...)',
         'warning'
@@ -634,12 +710,26 @@ export default function LineMultiBotManager({
 
     setBindingManualBotId(bot.id);
     try {
-      await bindStaffLineUserId({
+      const savedBinding = await bindStaffLineUserId({
         staffId: targetStaffId,
         botId: bot.id,
         lineUserId
       });
+      if (savedBinding && savedBinding.bot_id) {
+        setBindings((prev) => {
+          const filtered = prev.filter(
+            (item) =>
+              item.id !== savedBinding.id &&
+              !(
+                String(item.bot_id) === String(savedBinding.bot_id) &&
+                String(item.staff_id) === String(savedBinding.staff_id)
+              )
+          );
+          return [savedBinding, ...filtered];
+        });
+      }
       setManualLineIdByBot((prev) => ({ ...prev, [bot.id]: '' }));
+      setExpandedBindFormByBot((prev) => ({ ...prev, [bot.id]: false }));
       await loadAll({ silent: true });
       notify('ผูกบัญชี LINE พนักงานด้วย Chat ID เรียบร้อยแล้ว', 'success');
     } catch (err) {
@@ -665,6 +755,13 @@ export default function LineMultiBotManager({
   };
 
   const webhookOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const supabaseBaseUrl = String(
+    import.meta.env.VITE_SUPABASE_URL ||
+      (typeof window !== 'undefined' && window.supabase?.supabaseUrl) ||
+      ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
 
   return (
     <section className="bg-white p-4 sm:p-6 lg:p-7 rounded-2xl sm:rounded-[2rem] border border-slate-200/80 shadow-sm space-y-5">
@@ -739,12 +836,43 @@ export default function LineMultiBotManager({
               ? resolveStaffName(bot.linked_staff_id)
               : '';
             const qrSrc = bot.qr_image_url ? processImageUrl(bot.qr_image_url) : '';
-            const webhookUrl = `${webhookOrigin}/api/line/webhook/${bot.id}`;
-            const quota = getQuotaTheme(bot.monthly_push_count, bot.monthly_push_limit);
+            const webhookUrl = supabaseBaseUrl
+              ? `${supabaseBaseUrl}/functions/v1/line-webhook?botId=${bot.id}`
+              : `${webhookOrigin}/functions/v1/line-webhook?botId=${bot.id}`;
+            const liveQuota = liveQuotaByBot[bot.id] || null;
+            const usedCount = liveQuota
+              ? Number(liveQuota.used || 0)
+              : Number(bot.monthly_push_count || 0);
+            const limitCount =
+              liveQuota?.limit != null
+                ? Number(liveQuota.limit)
+                : Number(bot.monthly_push_limit || 300);
+            const isUnlimited = liveQuota?.quotaType === 'none';
+            const remainingCount = isUnlimited ? null : Math.max(0, limitCount - usedCount);
+            const quota = isUnlimited
+              ? {
+                  pct: 0,
+                  barClass: 'bg-emerald-500',
+                  textClass: 'text-emerald-700',
+                  bgClass: 'bg-emerald-50/70 border-emerald-200/80'
+                }
+              : getQuotaTheme(usedCount, limitCount);
+            const isSyncingThisQuota =
+              syncingQuotaBotId === bot.id || syncingQuotaBotId === '__all__';
             const pushEvents = resolvePushEvents(bot.push_events);
             const botBindings = bindings.filter((b) => String(b.bot_id) === String(bot.id));
             const generatedInfo = generatedCodeByBot[bot.id] || null;
             const needsStaffPicker = isShared || !bot.linked_staff_id;
+            const isAssignedAlreadyLinked =
+              !isShared &&
+              Boolean(bot.linked_staff_id) &&
+              botBindings.some(
+                (b) =>
+                  String(b.staff_id) === String(bot.linked_staff_id) &&
+                  Boolean(String(b.line_user_id || '').trim())
+              );
+            const showBindControls =
+              !isAssignedAlreadyLinked || Boolean(expandedBindFormByBot[bot.id]);
 
             return (
               <article
@@ -804,7 +932,7 @@ export default function LineMultiBotManager({
                           <span>
                             พนักงานประจำบอท:{' '}
                             <strong className="text-slate-900">
-                              {assignedStaffName || 'ยังไม่ระบุ'}
+                              {assignedStaffName || 'ทุกคนที่ผูกบัญชีกับบอทนี้'}
                             </strong>
                           </span>
                         </span>
@@ -883,20 +1011,54 @@ export default function LineMultiBotManager({
                 {/* Monthly Push Quota Bar */}
                 <div className={`rounded-xl border p-3.5 space-y-2 ${quota.bgClass}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-                    <span className={`font-bold ${quota.textClass}`}>
-                      ใช้ไป {Number(bot.monthly_push_count || 0).toLocaleString()} /{' '}
-                      {Number(bot.monthly_push_limit || 300).toLocaleString()} ข้อความเดือนนี้
-                    </span>
-                    <span className={`font-black tabular-nums ${quota.textClass}`}>
-                      {quota.pct}%
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span className={`font-bold ${quota.textClass}`}>
+                        {isUnlimited
+                          ? `ใช้ไป ${usedCount.toLocaleString('th-TH')} ข้อความเดือนนี้`
+                          : `ใช้ไป ${usedCount.toLocaleString('th-TH')} / ${limitCount.toLocaleString('th-TH')} ข้อความเดือนนี้`}
+                      </span>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border bg-white/90 ${quota.textClass} border-current/20`}
+                      >
+                        {isUnlimited
+                          ? 'ไม่จำกัดโควต้า'
+                          : `เหลือฟรี ${remainingCount.toLocaleString('th-TH')} ข้อความ`}
+                      </span>
+                      {liveQuota?.synced && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/80 text-emerald-700 border border-emerald-200/80">
+                          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          อัปเดตสดจาก LINE
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!isUnlimited && (
+                        <span className={`font-black tabular-nums ${quota.textClass}`}>
+                          {quota.pct}%
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => syncLiveQuotas(bot.id, { showToastOnManual: true })}
+                        disabled={Boolean(syncingQuotaBotId)}
+                        className="min-h-8 px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white text-slate-700 border border-slate-200/90 text-xs font-bold inline-flex items-center gap-1.5 transition-colors active:scale-[0.98] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        <RefreshCw
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 ${isSyncingThisQuota ? 'animate-spin' : ''}`}
+                        />
+                        <span>เช็กโควต้าล่าสุด</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="w-full h-2.5 bg-white/90 rounded-full overflow-hidden border border-black/5">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${quota.barClass}`}
-                      style={{ width: `${quota.pct}%` }}
-                    />
-                  </div>
+                  {!isUnlimited && (
+                    <div className="w-full h-2.5 bg-white/90 rounded-full overflow-hidden border border-black/5">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${quota.barClass}`}
+                        style={{ width: `${quota.pct}%` }}
+                      />
+                    </div>
+                  )}
                   <p className="text-xs text-slate-600 font-medium">
                     การกดปุ่ม Flex และพิมพ์ถามบอทใช้ Reply ฟรี 0 โควต้า
                   </p>
@@ -950,6 +1112,25 @@ export default function LineMultiBotManager({
                         การผูกบัญชี LINE พนักงาน ({botBindings.length})
                       </span>
                     </div>
+                    {isAssignedAlreadyLinked && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedBindFormByBot((prev) => ({
+                            ...prev,
+                            [bot.id]: !prev[bot.id]
+                          }))
+                        }
+                        className="self-start sm:self-auto min-h-9 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Link2 aria-hidden="true" className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>
+                          {expandedBindFormByBot[bot.id]
+                            ? 'ซ่อนช่องผูกใหม่'
+                            : 'เปลี่ยน Chat ID / ผูกใหม่'}
+                        </span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Linked bindings list */}
@@ -1019,89 +1200,92 @@ export default function LineMultiBotManager({
                     </p>
                   )}
 
-                  {/* Generate 6-digit link code bar */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-                    {needsStaffPicker && (
-                      <div className="flex-1 min-w-0">
-                        <DbCombobox
-                          value={bindStaffQueryByBot[bot.id] || ''}
-                          selectedValue={
-                            selectedBindStaffByBot[bot.id]
-                              ? resolveStaffName(selectedBindStaffByBot[bot.id])
-                              : ''
-                          }
-                          options={staffOptions}
-                          placeholder="เลือกพนักงานเพื่อสร้างรหัสผูกบัญชี..."
-                          ariaLabel={`เลือกพนักงานสำหรับ ${bot.name}`}
-                          onChange={(val) => {
-                            setBindStaffQueryByBot((prev) => ({ ...prev, [bot.id]: val }));
-                            if (!val) {
-                              setSelectedBindStaffByBot((prev) => ({ ...prev, [bot.id]: '' }));
-                            }
-                          }}
-                          onSelectOption={(opt) => {
-                            setSelectedBindStaffByBot((prev) => ({
-                              ...prev,
-                              [bot.id]: opt?.id || ''
-                            }));
-                            setBindStaffQueryByBot((prev) => ({
-                              ...prev,
-                              [bot.id]: opt?.label || ''
-                            }));
-                          }}
-                          inputClassName="w-full min-h-11 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                        />
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateLinkCode(bot)}
-                      disabled={generatingCodeBotId === bot.id}
-                      className="min-h-11 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-60 cursor-pointer shrink-0"
-                    >
-                      {generatingCodeBotId === bot.id ? (
-                        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <KeyRound aria-hidden="true" className="w-4 h-4" />
-                      )}
-                      <span>สร้างรหัสผูกบัญชี 6 หลัก</span>
-                    </button>
-                  </div>
-
-                  {/* Direct LINE User ID (Chat ID) binding bar */}
-                  <div className="space-y-1.5">
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                      <input
-                        type="text"
-                        aria-label={`LINE User ID สำหรับ ${bot.name}`}
-                        value={manualLineIdByBot[bot.id] || ''}
-                        onChange={(e) =>
-                          setManualLineIdByBot((prev) => ({
-                            ...prev,
-                            [bot.id]: e.target.value
-                          }))
-                        }
-                        placeholder="หรือวาง LINE User ID จากคำสั่ง /chatid (เช่น U1234...)"
-                        className="flex-1 min-w-0 min-h-11 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleBindByLineUserId(bot)}
-                        disabled={bindingManualBotId === bot.id}
-                        className="min-h-11 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
-                      >
-                        {bindingManualBotId === bot.id ? (
-                          <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Link2 aria-hidden="true" className="w-4 h-4" />
+                  {/* Generate 6-digit link code & direct Chat ID binding bars */}
+                  {showBindControls && (
+                    <>
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                        {needsStaffPicker && (
+                          <div className="flex-1 min-w-0">
+                            <DbCombobox
+                              value={bindStaffQueryByBot[bot.id] || ''}
+                              selectedValue={
+                                selectedBindStaffByBot[bot.id]
+                                  ? resolveStaffName(selectedBindStaffByBot[bot.id])
+                                  : ''
+                              }
+                              options={staffOptions}
+                              placeholder="เลือกพนักงานเพื่อสร้างรหัสผูกบัญชี..."
+                              ariaLabel={`เลือกพนักงานสำหรับ ${bot.name}`}
+                              onChange={(val) => {
+                                setBindStaffQueryByBot((prev) => ({ ...prev, [bot.id]: val }));
+                                if (!val) {
+                                  setSelectedBindStaffByBot((prev) => ({ ...prev, [bot.id]: '' }));
+                                }
+                              }}
+                              onSelectOption={(opt) => {
+                                setSelectedBindStaffByBot((prev) => ({
+                                  ...prev,
+                                  [bot.id]: opt?.id || ''
+                                }));
+                                setBindStaffQueryByBot((prev) => ({
+                                  ...prev,
+                                  [bot.id]: opt?.label || ''
+                                }));
+                              }}
+                              inputClassName="w-full min-h-11 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                            />
+                          </div>
                         )}
-                        <span>ผูกด้วย Chat ID</span>
-                      </button>
-                    </div>
-                    <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
-                      พิมพ์ /chatid ในแชตบอทเพื่อให้บอทส่งรหัส User ID ออกมาฟรี (0 โควต้า) หรือใช้รหัส 6 หลักด้านบนก็ได้ · บอทไม่ส่งข้อความหาคนนอกที่ไม่ได้ผูกบัญชี
-                    </p>
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateLinkCode(bot)}
+                          disabled={generatingCodeBotId === bot.id}
+                          className="min-h-11 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-60 cursor-pointer shrink-0"
+                        >
+                          {generatingCodeBotId === bot.id ? (
+                            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <KeyRound aria-hidden="true" className="w-4 h-4" />
+                          )}
+                          <span>สร้างรหัสผูกบัญชี 6 หลัก</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                          <input
+                            type="text"
+                            aria-label={`LINE User ID สำหรับ ${bot.name}`}
+                            value={manualLineIdByBot[bot.id] || ''}
+                            onChange={(e) =>
+                              setManualLineIdByBot((prev) => ({
+                                ...prev,
+                                [bot.id]: cleanPastedLineUserId(e.target.value)
+                              }))
+                            }
+                            placeholder="หรือวาง LINE User ID จากคำสั่ง /chatid (เช่น U1234...)"
+                            className="flex-1 min-w-0 min-h-11 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleBindByLineUserId(bot)}
+                            disabled={bindingManualBotId === bot.id}
+                            className="min-h-11 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            {bindingManualBotId === bot.id ? (
+                              <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Link2 aria-hidden="true" className="w-4 h-4" />
+                            )}
+                            <span>ผูกด้วย Chat ID</span>
+                          </button>
+                        </div>
+                        <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
+                          พิมพ์ /chatid ในแชตบอทแล้ววางข้อความหรือรหัส User ID ลงช่องนี้ได้เลย (ระบบดึงรหัส U... ให้อัตโนมัติ) · บอทไม่ส่งข้อความหาคนนอกที่ไม่ได้ผูกบัญชี
+                        </p>
+                      </div>
+                    </>
+                  )}
 
                   {/* Generated 6-digit code showcase */}
                   {generatedInfo && (
@@ -1549,7 +1733,10 @@ export default function LineMultiBotManager({
                   type="text"
                   value={formState.initial_line_user_id}
                   onChange={(e) =>
-                    setFormState((prev) => ({ ...prev, initial_line_user_id: e.target.value }))
+                    setFormState((prev) => ({
+                      ...prev,
+                      initial_line_user_id: cleanPastedLineUserId(e.target.value)
+                    }))
                   }
                   placeholder="เช่น U1234567890abcdef... (ให้พนักงานพิมพ์ /chatid ในแชตบอท)"
                   className="w-full min-h-11 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"

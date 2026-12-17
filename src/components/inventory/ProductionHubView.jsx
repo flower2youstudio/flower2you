@@ -703,7 +703,6 @@ export default function ProductionHubView({
         <Toast
           message={toastMessage.text}
           type={toastMessage.type}
-          zIndex={150}
           onClose={() => setToastMessage(null)}
         />
       )}

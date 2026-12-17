@@ -122,6 +122,9 @@ export function mergeWorkAssignmentWageItems(remoteWorkWages = []) {
     const staffId = String(row.assignee_staff_id || row.staffId || '').trim();
     if (!staffId || !row.id) continue;
 
+    const amount = Math.max(0, Number(row.effective_amount ?? row.total_amount ?? row.amount) || 0);
+    if (row.compensation_type === 'daily_wage' && amount === 0) continue;
+
     const status = rawStatus === 'paid' ? 'paid' : 'waiting_payout';
     const payoutStatus =
       status === 'paid' || row.payout_status === 'paid' || row.payoutStatus === 'paid'
@@ -144,7 +147,7 @@ export function mergeWorkAssignmentWageItems(remoteWorkWages = []) {
         normalizeDateStr(row.date) ||
         normalizeDateStr(row.reviewed_at) ||
         normalizeDateStr(row.created_at),
-      amount: Math.max(0, Number(row.effective_amount ?? row.total_amount ?? row.amount) || 0),
+      amount,
       status,
       payoutStatus,
       settlementId: row.settlement_id || row.settlementId || null,

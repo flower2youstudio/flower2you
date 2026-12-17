@@ -269,8 +269,11 @@ export async function upsertAttendanceRecord(rawInput) {
   }
   recentAttendanceSyncMap.clear();
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('f2u_attendance_updated'));
+    window.dispatchEvent(new CustomEvent('f2u_attendance_updated', { detail: saved }));
   }
+  import('./workAssignmentService.js')
+    .then((m) => m.autoMatchDailyWageTasksForAttendance?.(saved))
+    .catch(() => {});
   return saved;
 }
 

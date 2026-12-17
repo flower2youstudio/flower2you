@@ -16,13 +16,15 @@ import {
   loadWorkAssignmentsScopedLocalFirst,
   getWorkUnreadBadgeCount
 } from '../../services/workAssignmentService.js';
+import { loadAttendanceLocalFirst } from '../../services/attendanceService.js';
 import { db } from '../../services/db.js';
 import {
   WORK_STATUS_META,
   computeEffectiveAmount,
   getDeadlineStatus,
   resolveCurrentStaffId,
-  isSameStaffIdentity
+  isSameStaffIdentity,
+  resolveTaskCompensation
 } from '../../utils/workHubMath.js';
 
 const EMPTY_BADGE = {
@@ -77,9 +79,9 @@ export default function HomeWorkSummaryCard({
 
   const [viewMode, setViewMode] = useState('mine'); // 'mine' | 'team'
   const [tasks, setTasks] = useState([]);
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [badgeCounts, setBadgeCounts] = useState(EMPTY_BADGE);
   const [projectNameMap, setProjectNameMap] = useState({});
-  const [hasLoaded, setHasLoaded] = useState(false);
 
   const loadSummary = useCallback(
     async ({ force = false, cacheOnly = false, skipBadge = false } = {}) => {
@@ -101,12 +103,48 @@ export default function HomeWorkSummaryCard({
             setBadgeCounts({ ...EMPTY_BADGE, ...nextBadges });
           }
         }
-      } finally {
-        setHasLoaded(true);
+      } catch {
+        // Ignore transient summary load failures
       }
     },
     [todayStr]
   );
+
+  useEffect(() => {
+    let active = true;
+    const yearMonth = todayStr.slice(0, 7);
+
+    const loadAttendance = async () => {
+      try {
+        await loadAttendanceLocalFirst(
+          (rows) => {
+            if (active) {
+              setAttendanceRecords(Array.isArray(rows) ? rows : []);
+            }
+          },
+          { yearMonth }
+        );
+      } catch {
+        // Ignore transient attendance load failures
+      }
+    };
+
+    loadAttendance();
+
+    const handleAttendanceUpdated = () => {
+      if (active) {
+        loadAttendance();
+      }
+    };
+
+    window.addEventListener('f2u_attendance_updated', handleAttendanceUpdated);
+    window.addEventListener('f2u_helper_payroll_updated', handleAttendanceUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('f2u_attendance_updated', handleAttendanceUpdated);
+      window.removeEventListener('f2u_helper_payroll_updated', handleAttendanceUpdated);
+    };
+  }, [todayStr]);
 
   useEffect(() => {
     let active = true;
@@ -222,6 +260,14 @@ export default function HomeWorkSummaryCard({
       }
     }
 
+    const openPoolTasks = validTasks
+      .filter((t) => t.status === 'open' && !String(t.assignee_staff_id || '').trim())
+      .sort((a, b) => {
+        const diff = parseDeadlineMs(a.deadline_at) - parseDeadlineMs(b.deadline_at);
+        if (diff !== 0) return diff;
+        return String(a.assigned_date || '').localeCompare(String(b.assigned_date || ''));
+      });
+
     const nextUp = [...activeActionableMine]
       .sort((a, b) => {
         const diff = parseDeadlineMs(a.deadline_at) - parseDeadlineMs(b.deadline_at);
@@ -241,7 +287,8 @@ export default function HomeWorkSummaryCard({
       worker: {
         revisionCount: Math.max(myRevision, Number(badgeCounts.revision_count || 0)),
         newAssignedCount: Math.max(myAssigned, Number(badgeCounts.new_assigned_count || 0)),
-        openPoolCount: Math.max(teamOpen, Number(badgeCounts.open_pool_count || 0)),
+        openPoolCount: Math.max(openPoolTasks.length, Number(badgeCounts.open_pool_count || 0)),
+        openPoolList: openPoolTasks.slice(0, 3),
         inProgressCount: myInProgress,
         pendingReviewCount: myPendingReview,
         nearDeadlineCount: myNearDeadline,
@@ -250,41 +297,21 @@ export default function HomeWorkSummaryCard({
     };
   }, [tasks, currentStaffId, userProfile, badgeCounts]);
 
-  const hasAnyActivity =
-    summary.totalTasks > 0 ||
-    summary.worker.revisionCount > 0 ||
-    summary.worker.newAssignedCount > 0 ||
-    summary.worker.openPoolCount > 0 ||
-    summary.team.pending_review > 0 ||
-    summary.team.rejected > 0;
-
-  // Compact graceful empty state
-  if (hasLoaded && !hasAnyActivity) {
-    return (
-      <section className="bg-white rounded-3xl border border-slate-200/80 shadow-sm px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-            <Briefcase aria-hidden="true" className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-sm sm:text-base font-black text-slate-900 truncate">
-              งานที่ได้รับมอบหมายเดือนนี้
-            </h3>
-            <p className="text-xs text-slate-500 truncate">
-              ยังไม่มีรายการงานในรอบเดือนนี้ สามารถตรวจสอบงานว่างหรือคู่มือการทำงานได้
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onNavigateTasks?.({})}
-          className="min-h-11 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <span>ไปหน้างาน →</span>
-        </button>
-      </section>
-    );
-  }
+  const renderCompensation = (task) => {
+    const amount = computeEffectiveAmount(task);
+    if (amount > 0) {
+      return (
+        <span className="font-bold text-slate-800 tabular-nums">
+          ฿{amount.toLocaleString()}
+        </span>
+      );
+    }
+    const comp = resolveTaskCompensation(task, attendanceRecords);
+    if (comp.isDailyWage) {
+      return <span className="font-bold text-indigo-700">ค่าตอบแทนรายวัน</span>;
+    }
+    return <span className="font-bold text-slate-500">รอแจ้งค่าตอบแทน</span>;
+  };
 
   const teamKpiCards = [
     {
@@ -463,8 +490,33 @@ export default function HomeWorkSummaryCard({
             </div>
           )}
 
-          {/* 2. Quick Counters (3 slots) */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
+          {/* 2. Quick Counters (4 slots) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigateTasks?.({ status: 'open', tab: 'open_pool' })}
+              className={`min-h-[76px] p-2.5 sm:p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-colors active:scale-[0.98] cursor-pointer ${
+                summary.worker.openPoolCount > 0
+                  ? 'bg-sky-50/80 hover:bg-sky-100/70 border-sky-200/90'
+                  : 'bg-slate-50 hover:bg-slate-100/70 border-slate-200/80'
+              }`}
+            >
+              <span
+                className={`text-[11px] sm:text-xs font-bold leading-tight ${
+                  summary.worker.openPoolCount > 0 ? 'text-sky-800' : 'text-slate-600'
+                }`}
+              >
+                งานว่างรอรับ
+              </span>
+              <span
+                className={`text-lg sm:text-2xl font-black tabular-nums mt-1 ${
+                  summary.worker.openPoolCount > 0 ? 'text-sky-700' : 'text-slate-700'
+                }`}
+              >
+                {summary.worker.openPoolCount}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => onNavigateTasks?.({ status: 'in_progress', tab: 'mine' })}
@@ -513,7 +565,88 @@ export default function HomeWorkSummaryCard({
             </button>
           </div>
 
-          {/* 3. Next Up (Top 3 urgent active tasks) */}
+          {/* 3. Open Pool Section */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-sky-700 uppercase tracking-wide inline-flex items-center gap-1.5">
+                <Inbox aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                <span>งานว่างเปิดรับขณะนี้ ({summary.worker.openPoolCount})</span>
+              </h4>
+            </div>
+
+            {summary.worker.openPoolList.length > 0 ? (
+              <div className="space-y-2">
+                {summary.worker.openPoolList.map((task) => {
+                  const deadline = getDeadlineStatus(task.deadline_at);
+                  const projectName =
+                    projectNameMap[String(task.project_id || '')] ||
+                    task.project_name ||
+                    task.project_id ||
+                    'งานทั่วไป';
+
+                  return (
+                    <div
+                      key={task.id}
+                      className="rounded-2xl border border-sky-200/80 bg-sky-50/40 hover:bg-sky-50/70 p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-sm font-bold text-slate-900 truncate max-w-full">
+                            {task.title}
+                          </p>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border bg-sky-50 text-sky-700 border-sky-200">
+                            เปิดรับ
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                          <span className="font-medium truncate max-w-[200px] sm:max-w-[260px]">
+                            {projectName}
+                          </span>
+                          <span className="text-slate-300">•</span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold ${getDeadlineBadgeClass(
+                              deadline.urgency
+                            )}`}
+                          >
+                            <Clock aria-hidden="true" className="w-3 h-3 shrink-0" />
+                            <span>{deadline.label}</span>
+                          </span>
+                          <span className="text-slate-300">•</span>
+                          {renderCompensation(task)}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTasks?.({ taskId: task.id, tab: 'open_pool' })}
+                        className="min-h-11 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        <Inbox aria-hidden="true" className="w-3.5 h-3.5" />
+                        <span>ดู / รับงาน</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-slate-600">
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Inbox aria-hidden="true" className="w-4 h-4 text-sky-600 shrink-0" />
+                  <span className="truncate">ยังไม่มีงานว่างเปิดรับในขณะนี้</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTasks?.({ status: 'open', tab: 'open_pool' })}
+                  className="min-h-9 px-3 py-1.5 rounded-xl bg-white hover:bg-sky-50 text-sky-700 border border-sky-200/80 text-xs font-bold transition-colors active:scale-[0.98] cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  ดูหน้างานว่าง
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 4. Next Up (Top 3 urgent active tasks) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wide">
@@ -531,7 +664,6 @@ export default function HomeWorkSummaryCard({
                     task.project_name ||
                     task.project_id ||
                     'งานทั่วไป';
-                  const amount = computeEffectiveAmount(task);
 
                   return (
                     <div
@@ -570,9 +702,7 @@ export default function HomeWorkSummaryCard({
                             <span>{deadline.label}</span>
                           </span>
                           <span className="text-slate-300">•</span>
-                          <span className="font-bold text-slate-800 tabular-nums">
-                            {amount > 0 ? `฿${amount.toLocaleString()}` : 'รอแจ้งค่าตอบแทน'}
-                          </span>
+                          {renderCompensation(task)}
                         </div>
                       </div>
 

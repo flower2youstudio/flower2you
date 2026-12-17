@@ -1,21 +1,24 @@
+import { corsPreflightResponse, jsonResponse } from '../_shared/cors.ts';
 import {
   getSupabaseAdmin,
   getAppPublicUrl,
   verifyBearerRequest,
-} from '../_lib/supabaseAdmin.js';
+} from '../_shared/supabaseAdmin.ts';
 import {
   attachQuickReply,
   buildOpenTaskFlex,
   buildAssignedTaskFlex,
   buildRevisionFlex,
   buildPaidFlex,
-} from '../_lib/lineFlexBuilder.js';
+} from '../_shared/lineFlexBuilder.ts';
 import {
   buildTaskEventEmbed,
   buildQuotaWarningEmbed,
-} from '../_lib/discordBuilder.js';
+} from '../_shared/discordBuilder.ts';
 
 const LINE_PUSH_ENDPOINT = 'https://api.line.me/v2/bot/message/push';
+const LINE_QUOTA_ENDPOINT = 'https://api.line.me/v2/bot/message/quota';
+const LINE_QUOTA_CONSUMPTION_ENDPOINT = 'https://api.line.me/v2/bot/message/quota/consumption';
 
 const SUPPORTED_EVENTS = new Set([
   'new_assigned',
@@ -29,6 +32,7 @@ const SUPPORTED_EVENTS = new Set([
   'submitted',
   'test_line',
   'test_discord',
+  'sync_line_quota',
 ]);
 
 const LINE_PUSH_EVENT_TYPES = new Set([
@@ -52,41 +56,21 @@ const STAFF_SUMMARY_SELECT = 'id,full_name,nickname,username';
 
 const DISCORD_WEBHOOK_SELECT = 'id,name,webhook_url,events,is_active';
 
-function sendJson(res, statusCode, payload) {
-  if (typeof res.status === 'function' && typeof res.json === 'function') {
-    return res.status(statusCode).json(payload);
+async function parseJsonBody(req: Request): Promise<Record<string, any>> {
+  if (typeof req.text === 'function') {
+    const raw = await req.text();
+    if (!raw || !raw.trim()) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
   }
-  res.statusCode = statusCode;
-  if (typeof res.setHeader === 'function') {
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  }
-  res.end(JSON.stringify(payload));
-  return res;
-}
-
-async function parseJsonBody(req) {
-  if (req?.body && typeof req.body === 'object' && !(req.body instanceof Uint8Array)) {
-    return req.body;
-  }
-  if (typeof req?.body === 'string') {
-    return req.body.trim() ? JSON.parse(req.body) : {};
-  }
-  if (req?.body instanceof Uint8Array) {
-    const text = new TextDecoder().decode(req.body);
-    return text.trim() ? JSON.parse(text) : {};
-  }
-  if (typeof req?.[Symbol.asyncIterator] === 'function') {
-    const parts = [];
-    for await (const chunk of req) {
-      parts.push(typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk));
-    }
-    const raw = parts.join('');
-    return raw.trim() ? JSON.parse(raw) : {};
+  if (typeof req.json === 'function') {
+    const parsed = await req.json();
+    return parsed && typeof parsed === 'object' ? parsed : {};
   }
   return {};
 }
 
-function getCurrentYearMonth(nowDate = new Date()) {
+function getCurrentYearMonth(nowDate: Date = new Date()): string {
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Bangkok',
@@ -104,19 +88,19 @@ function getCurrentYearMonth(nowDate = new Date()) {
   return nowDate.toISOString().slice(0, 7);
 }
 
-function getStaffDisplayName(staff) {
+function getStaffDisplayName(staff: any): string {
   if (!staff) return '';
   return String(staff.nickname || staff.full_name || staff.username || '').trim();
 }
 
-function mapDiscordEventKey(eventType) {
+function mapDiscordEventKey(eventType: string): string {
   if (eventType === 'new_assigned' || eventType === 'new_open') {
     return 'created';
   }
   return eventType;
 }
 
-function buildLineEventMessage(eventType, task, appUrl) {
+function buildLineEventMessage(eventType: string, task: any, appUrl: string) {
   switch (eventType) {
     case 'new_open':
       return attachQuickReply(buildOpenTaskFlex(task, appUrl));
@@ -136,7 +120,17 @@ function buildLineEventMessage(eventType, task, appUrl) {
   }
 }
 
-async function sendLinePush({ fetchImpl, channelAccessToken, to, messages }) {
+async function sendLinePush({
+  fetchImpl,
+  channelAccessToken,
+  to,
+  messages,
+}: {
+  fetchImpl: typeof fetch;
+  channelAccessToken: string;
+  to: string;
+  messages: any;
+}) {
   if (!channelAccessToken || !to) {
     return { ok: false, error: 'Missing LINE push target or bot credentials' };
   }
@@ -155,9 +149,12 @@ async function sendLinePush({ fetchImpl, channelAccessToken, to, messages }) {
     });
 
     if (!response?.ok) {
+      const rawText =
+        typeof response?.text === 'function' ? await response.text().catch(() => '') : '';
+      const snippet = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 160);
       return {
         ok: false,
-        error: `LINE push failed with HTTP ${response?.status || 'unknown'}`,
+        error: `LINE push failed with HTTP ${response?.status || 'unknown'}${snippet ? `: ${snippet}` : ''}`,
       };
     }
     return { ok: true };
@@ -166,7 +163,77 @@ async function sendLinePush({ fetchImpl, channelAccessToken, to, messages }) {
   }
 }
 
-async function sendDiscordWebhook({ fetchImpl, webhookUrl, payload }) {
+async function fetchLiveLineQuota({
+  fetchImpl,
+  channelAccessToken,
+}: {
+  fetchImpl: typeof fetch;
+  channelAccessToken: string;
+}): Promise<{
+  ok: boolean;
+  used?: number;
+  limit?: number | null;
+  quotaType?: 'limited' | 'none';
+  remaining?: number | null;
+}> {
+  if (!channelAccessToken) {
+    return { ok: false };
+  }
+
+  try {
+    const headers = { Authorization: `Bearer ${channelAccessToken}` };
+    const [quotaRes, consumptionRes] = await Promise.all([
+      fetchImpl(LINE_QUOTA_ENDPOINT, { method: 'GET', headers }),
+      fetchImpl(LINE_QUOTA_CONSUMPTION_ENDPOINT, { method: 'GET', headers }),
+    ]);
+
+    const quotaJson =
+      quotaRes && typeof quotaRes.json === 'function'
+        ? await quotaRes.json().catch(() => null)
+        : null;
+    const consumptionJson =
+      consumptionRes && typeof consumptionRes.json === 'function'
+        ? await consumptionRes.json().catch(() => null)
+        : null;
+
+    if (
+      !consumptionRes?.ok ||
+      typeof consumptionJson?.totalUsage !== 'number' ||
+      !Number.isFinite(consumptionJson.totalUsage) ||
+      consumptionJson.totalUsage < 0
+    ) {
+      return { ok: false };
+    }
+
+    const used = Math.max(0, Math.floor(consumptionJson.totalUsage));
+    const quotaType: 'limited' | 'none' =
+      quotaRes?.ok && quotaJson?.type === 'none' ? 'none' : 'limited';
+    const limit =
+      quotaType === 'limited' &&
+      quotaRes?.ok &&
+      typeof quotaJson?.value === 'number' &&
+      Number.isFinite(quotaJson.value) &&
+      quotaJson.value > 0
+        ? Math.floor(quotaJson.value)
+        : null;
+    const remaining =
+      quotaType === 'limited' && limit != null ? Math.max(0, limit - used) : null;
+
+    return { ok: true, used, limit, quotaType, remaining };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function sendDiscordWebhook({
+  fetchImpl,
+  webhookUrl,
+  payload,
+}: {
+  fetchImpl: typeof fetch;
+  webhookUrl: string;
+  payload: any;
+}) {
   if (!webhookUrl) {
     return { ok: false, error: 'Missing Discord webhook configuration' };
   }
@@ -188,19 +255,19 @@ async function sendDiscordWebhook({ fetchImpl, webhookUrl, payload }) {
   }
 }
 
-function createIdempotencyTracker(idempotencyKey) {
+function createIdempotencyTracker(idempotencyKey: string) {
   let consumed = false;
   const cleanKey = String(idempotencyKey || '').trim();
-  return () => {
+  return (): string | null => {
     if (!cleanKey || consumed) return null;
     consumed = true;
     return cleanKey;
   };
 }
 
-async function insertNotificationLog(admin, entry) {
+async function insertNotificationLog(admin: any, entry: Record<string, any>) {
   try {
-    const row = {
+    const row: Record<string, any> = {
       channel: entry.channel,
       bot_id: entry.bot_id || null,
       assignment_id: entry.assignment_id || null,
@@ -218,7 +285,15 @@ async function insertNotificationLog(admin, entry) {
   }
 }
 
-async function notifyDiscordQuotaWarning({ admin, fetchImpl, bot }) {
+async function notifyDiscordQuotaWarning({
+  admin,
+  fetchImpl,
+  bot,
+}: {
+  admin: any;
+  fetchImpl: typeof fetch;
+  bot: any;
+}) {
   const { data: webhooks, error } = await admin
     .from('discord_webhooks')
     .select(DISCORD_WEBHOOK_SELECT)
@@ -262,6 +337,17 @@ async function sendLinePushWithQuotaGuard({
   message,
   currentMonth,
   takeIdempotencyKey,
+}: {
+  admin: any;
+  fetchImpl: typeof fetch;
+  bot: any;
+  lineUserId: string;
+  recipientStaffId: string | null;
+  assignmentId: string | null;
+  eventType: string;
+  message: any;
+  currentMonth: string;
+  takeIdempotencyKey: () => string | null;
 }) {
   const limit = Math.max(1, Number(bot.monthly_push_limit) || 300);
   let count = Math.max(0, Number(bot.monthly_push_count) || 0);
@@ -314,16 +400,28 @@ async function sendLinePushWithQuotaGuard({
     return { sent: 0, skippedQuota: 0, quotaWarningSent: 0 };
   }
 
+  const liveQuota = await fetchLiveLineQuota({
+    fetchImpl,
+    channelAccessToken: bot.channel_access_token,
+  });
+
   const prevCount = count;
-  const nextCount = count + 1;
+  const nextCount = liveQuota.ok ? Number(liveQuota.used) : count + 1;
+  const effectiveLimit = liveQuota.ok && liveQuota.limit != null ? liveQuota.limit : limit;
   bot.monthly_push_count = nextCount;
   bot.monthly_push_month = currentMonth;
+  if (liveQuota.ok && liveQuota.limit != null) {
+    bot.monthly_push_limit = effectiveLimit;
+  }
 
   await admin
     .from('line_bots')
     .update({
       monthly_push_count: nextCount,
       monthly_push_month: currentMonth,
+      ...(liveQuota.ok && liveQuota.limit != null
+        ? { monthly_push_limit: effectiveLimit }
+        : {}),
     })
     .eq('id', bot.id);
 
@@ -338,7 +436,7 @@ async function sendLinePushWithQuotaGuard({
   });
 
   let quotaWarningSent = 0;
-  const threshold90 = Math.ceil(limit * 0.9);
+  const threshold90 = Math.ceil(effectiveLimit * 0.9);
   if (prevCount < threshold90 && nextCount >= threshold90) {
     quotaWarningSent = await notifyDiscordQuotaWarning({
       admin,
@@ -348,52 +446,77 @@ async function sendLinePushWithQuotaGuard({
         name: bot.name,
         line_official_id: bot.line_official_id,
         monthly_push_count: nextCount,
-        monthly_push_limit: limit,
+        monthly_push_limit: effectiveLimit,
         monthly_push_month: currentMonth,
       },
     });
   }
 
-  return { sent: 1, skippedQuota: 0, quotaWarningSent };
+  return {
+    sent: 1,
+    skippedQuota: 0,
+    quotaWarningSent,
+    liveQuota: liveQuota.ok
+      ? {
+          used: nextCount,
+          limit: effectiveLimit,
+          remaining: liveQuota.remaining,
+          quotaType: liveQuota.quotaType,
+        }
+      : null,
+  };
 }
 
-export function createDispatchHandler(deps = {}) {
+export function createDispatchHandler(deps: any = {}) {
   const getAdmin = deps.getAdmin || getSupabaseAdmin;
   const fetchImpl = deps.fetchImpl || fetch;
   const getAppUrl = deps.getAppUrl || getAppPublicUrl;
   const getNow = deps.now || (() => new Date());
 
-  return async function dispatchHandler(req, res) {
-    if (String(req?.method || '').toUpperCase() !== 'POST') {
-      if (typeof res?.setHeader === 'function') {
-        res.setHeader('Allow', 'POST');
-      }
-      return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+  return async function dispatchHandler(req: Request): Promise<Response> {
+    const method = String(req?.method || '').toUpperCase();
+    if (method === 'OPTIONS') {
+      return corsPreflightResponse();
+    }
+    if (method !== 'POST') {
+      return jsonResponse(
+        { ok: false, error: 'Method not allowed' },
+        405,
+        { Allow: 'POST, OPTIONS' }
+      );
     }
 
     const admin = getAdmin();
     const auth = await verifyBearerRequest(req, admin);
     if (!auth.ok) {
-      return sendJson(res, auth.status || 401, {
-        ok: false,
-        error: auth.error || 'Unauthorized',
-      });
+      return jsonResponse(
+        {
+          ok: false,
+          error: auth.error || 'Unauthorized',
+        },
+        auth.status || 401
+      );
     }
 
-    let body;
+    let body: Record<string, any>;
     try {
       body = await parseJsonBody(req);
     } catch {
-      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+      return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
     }
 
     const eventType = String(body?.eventType || '').trim();
     if (!SUPPORTED_EVENTS.has(eventType)) {
-      return sendJson(res, 400, { ok: false, error: 'Unsupported eventType' });
+      return jsonResponse({ ok: false, error: 'Unsupported eventType' }, 400);
     }
 
-    if ((eventType === 'test_line' || eventType === 'test_discord') && !auth.isAdmin) {
-      return sendJson(res, 403, { ok: false, error: 'Admin permission required' });
+    if (
+      (eventType === 'test_line' ||
+        eventType === 'test_discord' ||
+        eventType === 'sync_line_quota') &&
+      !auth.isAdmin
+    ) {
+      return jsonResponse({ ok: false, error: 'Admin permission required' }, 403);
     }
 
     const idempotencyKey = String(body?.idempotencyKey || '').trim();
@@ -408,13 +531,16 @@ export function createDispatchHandler(deps = {}) {
           : await existingQuery.single();
 
       if (existingLog) {
-        return sendJson(res, 200, {
-          ok: true,
-          skipped: 'duplicate',
-          lineSent: 0,
-          lineSkippedQuota: 0,
-          discordSent: 0,
-        });
+        return jsonResponse(
+          {
+            ok: true,
+            skipped: 'duplicate',
+            lineSent: 0,
+            lineSkippedQuota: 0,
+            discordSent: 0,
+          },
+          200
+        );
       }
     }
 
@@ -434,7 +560,7 @@ export function createDispatchHandler(deps = {}) {
       const bot = Array.isArray(bots) ? bots[0] : bots;
 
       if (!bot) {
-        return sendJson(res, 404, { ok: false, error: 'ไม่พบ LINE Bot ที่เปิดใช้งาน' });
+        return jsonResponse({ ok: false, error: 'ไม่พบ LINE Bot ที่เปิดใช้งาน' }, 404);
       }
 
       const { data: bindings } = await admin
@@ -444,14 +570,17 @@ export function createDispatchHandler(deps = {}) {
         .eq('is_active', true);
 
       const linkedBindings = (Array.isArray(bindings) ? bindings : []).filter(
-        (b) => b?.is_active && b?.line_user_id
+        (b: any) => b?.is_active && b?.line_user_id
       );
 
       if (linkedBindings.length === 0) {
-        return sendJson(res, 400, {
-          ok: false,
-          error: 'ยังไม่มีบัญชีพนักงานที่ผูกกับ LINE Bot นี้ กรุณาผูกบัญชีก่อนทดสอบส่ง',
-        });
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'ยังไม่มีบัญชีพนักงานที่ผูกกับ LINE Bot นี้ กรุณาผูกบัญชีก่อนทดสอบส่ง',
+          },
+          400
+        );
       }
 
       const testMsg = attachQuickReply({
@@ -461,7 +590,7 @@ export function createDispatchHandler(deps = {}) {
 
       let lineSent = 0;
       let lineSkippedQuota = 0;
-      const seenUsers = new Set();
+      const seenUsers = new Set<string>();
 
       for (const binding of linkedBindings) {
         if (seenUsers.has(binding.line_user_id)) continue;
@@ -482,12 +611,15 @@ export function createDispatchHandler(deps = {}) {
         lineSkippedQuota += result.skippedQuota;
       }
 
-      return sendJson(res, 200, {
-        ok: true,
-        lineSent,
-        lineSkippedQuota,
-        discordSent: 0,
-      });
+      return jsonResponse(
+        {
+          ok: true,
+          lineSent,
+          lineSkippedQuota,
+          discordSent: 0,
+        },
+        200
+      );
     }
 
     // Admin test: Discord Webhook
@@ -501,12 +633,12 @@ export function createDispatchHandler(deps = {}) {
         whQuery = whQuery.eq('id', targetWebhookId);
       }
       const { data: webhooks } = await whQuery;
-      const activeList = (Array.isArray(webhooks) ? webhooks : webhooks ? [webhooks] : []).filter(
-        (wh) => wh?.is_active && wh?.webhook_url
-      );
+      const activeList = (
+        Array.isArray(webhooks) ? webhooks : webhooks ? [webhooks] : []
+      ).filter((wh: any) => wh?.is_active && wh?.webhook_url);
 
       if (activeList.length === 0) {
-        return sendJson(res, 404, { ok: false, error: 'ไม่พบ Discord Webhook ที่เปิดใช้งาน' });
+        return jsonResponse({ ok: false, error: 'ไม่พบ Discord Webhook ที่เปิดใช้งาน' }, 404);
       }
 
       const testPayload = {
@@ -539,17 +671,78 @@ export function createDispatchHandler(deps = {}) {
         });
       }
 
-      return sendJson(res, 200, {
-        ok: true,
-        lineSent: 0,
-        lineSkippedQuota: 0,
-        discordSent,
-      });
+      return jsonResponse(
+        {
+          ok: true,
+          lineSent: 0,
+          lineSkippedQuota: 0,
+          discordSent,
+        },
+        200
+      );
     }
 
-    // Standard task notification event
-    const assignmentId = String(body?.assignmentId || '').trim();
-    let task = null;
+    // Admin sync: Live LINE Messaging API Quota
+    if (eventType === 'sync_line_quota') {
+      const targetBotId = String(body?.botId || '').trim();
+      let botQuery = admin.from('line_bots').select(LINE_BOT_SELECT).eq('is_active', true);
+      if (targetBotId) {
+        botQuery = botQuery.eq('id', targetBotId);
+      }
+      const { data: bots } = await botQuery;
+      const botList = Array.isArray(bots) ? bots : bots ? [bots] : [];
+      const quotas: Array<Record<string, any>> = [];
+
+      for (const bot of botList) {
+        if (!bot?.id) continue;
+        const live = bot.channel_access_token
+          ? await fetchLiveLineQuota({
+              fetchImpl,
+              channelAccessToken: bot.channel_access_token,
+            })
+          : { ok: false };
+
+        if (live.ok) {
+          const updatePatch: Record<string, any> = {
+            monthly_push_count: live.used,
+            monthly_push_month: currentMonth,
+          };
+          if (live.limit != null) {
+            updatePatch.monthly_push_limit = live.limit;
+          }
+          await admin.from('line_bots').update(updatePatch).eq('id', bot.id);
+        }
+
+        const fallbackUsed = Number(bot.monthly_push_count || 0);
+        const fallbackLimit = Number(bot.monthly_push_limit || 300);
+        quotas.push({
+          botId: bot.id,
+          used: live.ok ? live.used : fallbackUsed,
+          limit: live.ok && live.limit != null ? live.limit : fallbackLimit,
+          remaining: live.ok ? live.remaining : Math.max(0, fallbackLimit - fallbackUsed),
+          quotaType: live.ok ? live.quotaType : 'limited',
+          synced: Boolean(live.ok),
+          checkedAt: nowDate.toISOString(),
+        });
+      }
+
+      return jsonResponse({ ok: true, quotas }, 200);
+    }
+
+    // Standard task notification event (including batch payroll settlement via assignmentIds)
+    let assignmentId = String(body?.assignmentId || '').trim();
+    const assignmentIds = Array.isArray(body?.assignmentIds) ? body.assignmentIds : [];
+    if (!assignmentId && assignmentIds.length > 0) {
+      assignmentId = String(assignmentIds[0] || '').trim();
+    }
+
+    const voucherNumber = String(body?.voucherNumber || body?.voucherNo || '').trim();
+    const bodyAmount =
+      body?.amount != null && body.amount !== '' && Number.isFinite(Number(body.amount))
+        ? Number(body.amount)
+        : null;
+
+    let task: Record<string, any> | null = null;
     if (assignmentId) {
       const taskQuery = admin
         .from('work_assignments')
@@ -562,6 +755,41 @@ export function createDispatchHandler(deps = {}) {
       task = taskRow || null;
     }
 
+    let projectName = '';
+    if (task?.project_id) {
+      try {
+        const projQuery = admin
+          .from('projects')
+          .select('id,name')
+          .eq('id', task.project_id);
+        const { data: projRow } =
+          typeof projQuery.maybeSingle === 'function'
+            ? await projQuery.maybeSingle()
+            : await projQuery.single();
+        projectName = String(projRow?.name || '').trim();
+      } catch {
+        // Non-blocking enrichment
+      }
+    }
+
+    const taskPayload: Record<string, any> = task
+      ? {
+          ...task,
+          ...(projectName ? { project_code: task.project_id, project_name: projectName } : {}),
+          ...(voucherNumber && !task.voucher_number ? { voucher_number: voucherNumber } : {}),
+          ...(assignmentIds.length > 1 && bodyAmount != null
+            ? { total_amount: bodyAmount, effective_amount: bodyAmount, amount: bodyAmount }
+            : {}),
+        }
+      : {
+          id: assignmentId,
+          ...(bodyAmount != null
+            ? { amount: bodyAmount, total_amount: bodyAmount, effective_amount: bodyAmount }
+            : {}),
+          ...(voucherNumber ? { voucher_number: voucherNumber } : {}),
+          ...(body?.title ? { title: String(body.title) } : {}),
+        };
+
     const recipientStaffId =
       task?.assignee_staff_id ||
       (auth.canManageTasks
@@ -569,7 +797,7 @@ export function createDispatchHandler(deps = {}) {
         : '') ||
       null;
 
-    let assigneeStaff = null;
+    let assigneeStaff: any = null;
     if (recipientStaffId) {
       const staffQuery = admin
         .from('staff_users')
@@ -588,7 +816,7 @@ export function createDispatchHandler(deps = {}) {
 
     // 1) LINE Push routing + 300/mo quota guard
     if (LINE_PUSH_EVENT_TYPES.has(eventType)) {
-      const lineMessage = buildLineEventMessage(eventType, task || { id: assignmentId }, appUrl);
+      const lineMessage = buildLineEventMessage(eventType, taskPayload, appUrl);
 
       if (lineMessage) {
         const [botsRes, bindingsRes] = await Promise.all([
@@ -597,13 +825,13 @@ export function createDispatchHandler(deps = {}) {
         ]);
 
         const activeBots = (Array.isArray(botsRes?.data) ? botsRes.data : []).filter(
-          (b) => b?.is_active && b?.channel_access_token
+          (b: any) => b?.is_active && b?.channel_access_token
         );
         const activeBindings = (Array.isArray(bindingsRes?.data) ? bindingsRes.data : []).filter(
-          (b) => b?.is_active && b?.line_user_id
+          (b: any) => b?.is_active && b?.line_user_id
         );
 
-        const bindingsByBot = new Map();
+        const bindingsByBot = new Map<string, any[]>();
         for (const binding of activeBindings) {
           const list = bindingsByBot.get(binding.bot_id) || [];
           list.push(binding);
@@ -612,26 +840,34 @@ export function createDispatchHandler(deps = {}) {
 
         for (const bot of activeBots) {
           const botBindings = bindingsByBot.get(bot.id) || [];
-          let targetBindings = [];
+          let targetBindings: any[] = [];
 
           if (eventType === 'new_open') {
             targetBindings = botBindings;
           } else if (recipientStaffId) {
+            const cleanRecipientId = String(recipientStaffId).trim();
+            const linkedStaffId = String(bot.linked_staff_id || '').trim();
             const isAssignedBot =
               bot.routing_mode === 'assigned_staff' &&
-              String(bot.linked_staff_id || '') === String(recipientStaffId);
+              (!linkedStaffId || linkedStaffId === cleanRecipientId);
             const isSharedPoolBot = bot.routing_mode === 'shared_pool';
 
             if (isAssignedBot || isSharedPoolBot) {
               targetBindings = botBindings.filter(
-                (b) => String(b.staff_id) === String(recipientStaffId)
+                (b: any) => String(b.staff_id || '').trim() === cleanRecipientId
               );
             }
           }
 
           if (targetBindings.length === 0) continue;
 
-          if (bot.push_events?.[eventType] !== true) {
+          const hasExplicitPushFlag =
+            bot.push_events &&
+            typeof bot.push_events === 'object' &&
+            Object.prototype.hasOwnProperty.call(bot.push_events, eventType);
+          const isEventEnabled = hasExplicitPushFlag ? bot.push_events[eventType] === true : true;
+
+          if (!isEventEnabled) {
             await insertNotificationLog(admin, {
               channel: 'line_push',
               bot_id: bot.id,
@@ -644,7 +880,7 @@ export function createDispatchHandler(deps = {}) {
             continue;
           }
 
-          const seenLineUsers = new Set();
+          const seenLineUsers = new Set<string>();
           for (const binding of targetBindings) {
             if (seenLineUsers.has(binding.line_user_id)) continue;
             seenLineUsers.add(binding.line_user_id);
@@ -676,7 +912,7 @@ export function createDispatchHandler(deps = {}) {
       .eq('is_active', true);
 
     const matchingWebhooks = (Array.isArray(discordWebhooks) ? discordWebhooks : []).filter(
-      (wh) => wh?.is_active && wh?.webhook_url && wh.events?.[discordEventKey] === true
+      (wh: any) => wh?.is_active && wh?.webhook_url && wh.events?.[discordEventKey] === true
     );
 
     if (matchingWebhooks.length > 0) {
@@ -691,14 +927,14 @@ export function createDispatchHandler(deps = {}) {
       const embedPayload = buildTaskEventEmbed(
         eventType,
         {
-          task: task || { id: assignmentId },
+          task: taskPayload,
           assignmentId: task?.id || assignmentId,
           actor: auth.staff,
           actorName: personName,
           assigneeName: getStaffDisplayName(assigneeStaff),
           source: 'web',
           note: String(body?.note || ''),
-          voucherNumber: String(body?.voucherNumber || ''),
+          voucherNumber,
         },
         appUrl
       );
@@ -722,13 +958,19 @@ export function createDispatchHandler(deps = {}) {
       }
     }
 
-    return sendJson(res, 200, {
-      ok: true,
-      lineSent,
-      lineSkippedQuota,
-      discordSent,
-    });
+    return jsonResponse(
+      {
+        ok: true,
+        lineSent,
+        lineSkippedQuota,
+        discordSent,
+      },
+      200
+    );
   };
 }
 
-export default createDispatchHandler();
+const denoGlobal = (globalThis as any).Deno;
+if (denoGlobal && typeof denoGlobal.serve === 'function') {
+  denoGlobal.serve(createDispatchHandler());
+}

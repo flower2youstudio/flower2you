@@ -238,8 +238,8 @@ export function dataUrlToBlob(dataUrl) {
     for (let i = 0; i < bin.length; i += 1) {
       bytes[i] = bin.charCodeAt(i);
     }
-  } else if (typeof Buffer !== 'undefined') {
-    bytes = new Uint8Array(Buffer.from(base64, 'base64'));
+  } else if (typeof globalThis.Buffer !== 'undefined') {
+    bytes = new Uint8Array(globalThis.Buffer.from(base64, 'base64'));
   } else {
     throw new Error('อุปกรณ์นี้ไม่รองรับการแปลงข้อมูลไฟล์');
   }
@@ -558,11 +558,11 @@ export async function uploadTutorialImageToDrive(
       fileName: res.fileName
     };
   } catch (err) {
-    if (err?.code === 'LEGACY_APPS_SCRIPT' && Number(file.size || 0) <= LEGACY_IMAGE_MAX_BYTES) {
-      return uploadTutorialImageLegacyFallback(file, folderId, scriptUrl, renamedFileName);
-    }
     if (err?.name === 'AbortError') {
       throw err;
+    }
+    if (err?.code === 'LEGACY_APPS_SCRIPT' && Number(file.size || 0) <= LEGACY_IMAGE_MAX_BYTES) {
+      return uploadTutorialImageLegacyFallback(file, folderId, scriptUrl, renamedFileName);
     }
     throw new Error(sanitizeUserError(err, 'อัปโหลดรูปภาพไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'));
   }
@@ -831,7 +831,13 @@ export async function uploadFilesDirectToDrive({
 
     const sessionResult = await sessionResponse.json().catch(() => ({}));
     const rawErrMsg = String(sessionResult?.message || sessionResult?.error || '');
-    if (sessionResult?.status === 'error' && /unknown action/i.test(rawErrMsg)) {
+    const isLegacySessionResponse =
+      !sessionResult ||
+      typeof sessionResult !== 'object' ||
+      (!sessionResult.status && !sessionResult.sessions) ||
+      (sessionResult.status === 'error' &&
+        /unknown action|invalid action|unsupported/i.test(rawErrMsg));
+    if (isLegacySessionResponse) {
       const legacyErr = new Error('ระบบอัปโหลดยังไม่รองรับการส่งไฟล์แบบตรง');
       legacyErr.code = 'LEGACY_APPS_SCRIPT';
       throw legacyErr;

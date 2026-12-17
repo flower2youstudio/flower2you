@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { customRoleFormSchema } from './schemas/miscFormsSchema';
@@ -804,9 +804,13 @@ function Settings({
     if (defaultCategory) setActiveCategory(defaultCategory);
   }, [defaultCategory]);
 
-  const showToast = (message, type = 'success') => {
+  const showToast = useCallback((message, type = 'success') => {
     setToast({ show: true, message, type });
-  };
+  }, []);
+
+  const handleCloseToast = useCallback(() => {
+    setToast((prev) => ({ ...prev, show: false }));
+  }, []);
 
   // Toggle Page in Permission Matrix
   const handleTogglePage = (roleKey, pageId) => {
@@ -2261,7 +2265,7 @@ function Settings({
         <Toast
           message={toast.message}
           type={toast.type}
-          onClose={() => setToast({ show: false, message: '', type: 'success' })}
+          onClose={handleCloseToast}
         />
       )}
 
