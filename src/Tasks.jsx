@@ -903,7 +903,13 @@ export default function Tasks({
 
       {/* Task Cards Grid / Empty / Loading States */}
       {isLoadingTasks ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+        <div
+          className={`grid ${
+            isManager
+              ? 'grid-cols-2 gap-2.5 sm:gap-4'
+              : 'grid-cols-1 sm:grid-cols-2 gap-4'
+          } lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5`}
+        >
           {[1, 2, 3, 4, 5, 6, 7, 8].map((idx) => (
             <div
               key={idx}
@@ -1060,7 +1066,13 @@ export default function Tasks({
 
                 {/* Task Cards Grid */}
                 {!isCollapsed && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+                  <div
+                    className={`grid ${
+                      isManager
+                        ? 'grid-cols-2 gap-2.5 sm:gap-4'
+                        : 'grid-cols-1 sm:grid-cols-2 gap-4'
+                    } lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5`}
+                  >
                     {group.tasks.map((task) => (
                       <TaskCard
                         key={task.id}

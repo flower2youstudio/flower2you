@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
   Plus,
@@ -255,6 +255,14 @@ export default function ProjectWorkAssignmentsSection({
   const [editingRowId, setEditingRowId] = useState(null);
   const [draft, setDraft] = useState(createEmptyDraft);
   const [isSaving, setIsSaving] = useState(false);
+  const inlineEditFormRef = useRef(null);
+
+  useEffect(() => {
+    if (!isFormOpen || !editingRowId) return;
+    if (typeof inlineEditFormRef.current?.scrollIntoView === 'function') {
+      inlineEditFormRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [isFormOpen, editingRowId]);
 
   const draftAttendanceOptions = useMemo(() => {
     const base = [
@@ -680,6 +688,443 @@ export default function ProjectWorkAssignmentsSection({
       ? Math.round(draftQty * draftRate * 100) / 100
       : 0;
 
+  const renderDraftForm = (rowForEdit = null) => {
+    const isEditingInline = Boolean(rowForEdit);
+    return (
+      <div
+        key={rowForEdit ? rowForEdit.id : 'add-draft-form'}
+        ref={isEditingInline ? inlineEditFormRef : null}
+        data-inline-edit-row={rowForEdit ? rowForEdit.id : undefined}
+        className={`rounded-2xl bg-white shadow-sm p-3.5 sm:p-4 space-y-3 ${
+          isEditingInline
+            ? 'border border-indigo-300 ring-2 ring-indigo-500/15'
+            : 'border border-indigo-200'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            {rowForEdit?.task_code && (
+              <span className="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded shrink-0">
+                {rowForEdit.task_code}
+              </span>
+            )}
+            <span className="text-xs font-extrabold text-indigo-900">
+              {isEditingInline ? 'แก้ไขรายการมอบหมายงาน' : 'เพิ่มรายการมอบหมายงานใหม่'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={closeForm}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+            aria-label="ปิดฟอร์ม"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* 1. รายการย่อย / วิธีทำ (วางบนสุดให้เห็นทันทีว่าเป็นรายการอะไร) */}
+          <div className="space-y-1 sm:col-span-2">
+            <label className="block text-[11px] font-bold text-slate-700">
+              รายการย่อย / วิธีทำ <span className="text-rose-500">*</span>
+            </label>
+            <DbCombobox
+              value={draft.title}
+              selectedValue={draft.title}
+              options={tutorialOptions}
+              leftIcon={BookOpen}
+              placeholder="เลือกจากรายการย่อย/วิธีทำ หรือพิมพ์ชื่องานเอง..."
+              emptyText="ไม่พบรายการย่อย/วิธีทำที่ตรงกัน (พิมพ์ชื่องานเองได้เลย)"
+              inputClassName="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              onChange={(val) => {
+                setDraft((prev) => ({
+                  ...prev,
+                  title: val,
+                  tutorial_id: ''
+                }));
+              }}
+              onSelectOption={(opt) => {
+                if (!opt) {
+                  setDraft((prev) => ({
+                    ...prev,
+                    title: '',
+                    tutorial_id: '',
+                    steps_snapshot: [],
+                    media_snapshot: []
+                  }));
+                  return;
+                }
+                const t = opt.raw || {};
+                setDraft((prev) => ({
+                  ...prev,
+                  tutorial_id: t.id ? String(t.id) : '',
+                  title: t.title || opt.label || '',
+                  unit_label: t.unit_label || prev.unit_label || 'ชิ้น',
+                  unit_rate:
+                    prev.compensation_type === 'daily_wage'
+                      ? '0'
+                      : String(t.default_unit_rate ?? 0),
+                  description: t.description || prev.description || '',
+                  steps_snapshot: Array.isArray(t.steps) ? t.steps : [],
+                  media_snapshot: Array.isArray(t.media_items) ? t.media_items : []
+                }));
+              }}
+            />
+          </div>
+
+          {/* 2. วันที่จ่ายงาน */}
+          <div className="space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700">
+              วันที่จ่ายงาน <span className="text-rose-500">*</span>
+            </label>
+            <ModernDateTimePicker
+              value={draft.assigned_date}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, assigned_date: e?.target?.value || '' }))
+              }
+              hasTime={false}
+              placeholder="เลือกวันที่จ่ายงาน"
+              compact
+            />
+          </div>
+
+          {/* 3. เดดไลน์ */}
+          <div className="space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700">เดดไลน์</label>
+            <ModernDateTimePicker
+              value={draft.deadline_at}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, deadline_at: e?.target?.value || '' }))
+              }
+              hasTime={true}
+              placeholder="เลือกวันเวลาส่งมอบ"
+              compact
+            />
+          </div>
+
+          {/* 4. พนักงานรับผิดชอบ */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <label className="block text-[11px] font-bold text-slate-700">
+                พนักงานรับผิดชอบ
+              </label>
+              {!draft.assignee_staff_id &&
+                (draft.hold_for_assign ? (
+                  <span className="text-[10px] font-bold text-slate-600">
+                    รอจ่ายงาน (ซ่อนจากพนักงาน)
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold text-sky-700">
+                    งานว่าง (เปิดรับทุกคน)
+                  </span>
+                ))}
+            </div>
+            <DbCombobox
+              value={draft.assignee_label}
+              selectedValue={draft.assignee_staff_id}
+              options={normalizedStaff}
+              leftIcon={User}
+              placeholder="เว้นว่าง = งานว่าง (เปิดรับทุกคน)"
+              emptyText="ไม่พบรายชื่อพนักงาน"
+              inputClassName="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              onChange={(val) => {
+                setDraft((prev) => ({
+                  ...prev,
+                  assignee_label: val,
+                  assignee_staff_id: val ? prev.assignee_staff_id : '',
+                  ...(val ? {} : { attendance_id: '', attendance_date: '' })
+                }));
+              }}
+              onSelectOption={(opt) => {
+                const nextStaffId = opt?.value || '';
+                setDraft((prev) => {
+                  let nextAttId = '';
+                  let nextAttDate = '';
+                  if (prev.compensation_type === 'daily_wage' && nextStaffId) {
+                    const matched = findAutoMatchAttendance(
+                      attendanceRecords,
+                      nextStaffId,
+                      prev.assigned_date
+                    );
+                    if (matched) {
+                      nextAttId = String(matched.id || '');
+                      nextAttDate = String(matched.work_date || '').slice(0, 10);
+                    }
+                  }
+                  return {
+                    ...prev,
+                    assignee_staff_id: nextStaffId,
+                    assignee_label: opt?.label || '',
+                    ...(nextStaffId ? { hold_for_assign: false } : {}),
+                    ...(prev.assignee_staff_id !== nextStaffId
+                      ? { attendance_id: nextAttId, attendance_date: nextAttDate }
+                      : {})
+                  };
+                });
+              }}
+            />
+            <label className="mt-1.5 flex items-start gap-2 px-2.5 py-2 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-slate-100/70 transition cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.hold_for_assign)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setDraft((prev) => ({
+                    ...prev,
+                    hold_for_assign: checked,
+                    ...(checked
+                      ? {
+                          assignee_staff_id: '',
+                          assignee_label: '',
+                          attendance_id: '',
+                          attendance_date: '',
+                          ...(editingRowId ? { status: 'assigned' } : {})
+                        }
+                      : editingRowId && !prev.assignee_staff_id
+                        ? { status: 'open' }
+                        : {})
+                  }));
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+              />
+              <span className="min-w-0 leading-tight">
+                <span className="block text-[11px] font-extrabold text-slate-800">
+                  ลงงานไว้ก่อน (รอจ่ายงาน)
+                </span>
+                <span className="block text-[10px] font-medium text-slate-500 mt-0.5">
+                  ซ่อนจากหน้างานว่างพนักงาน และยังไม่แจ้งเตือน LINE
+                </span>
+              </span>
+            </label>
+          </div>
+
+          {/* 4B & 4C. สถานะงาน (เฉพาะโหมดแก้ไข) + หมายเหตุ / รายละเอียดงาน */}
+          <div className="space-y-3">
+            {editingRowId && (
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-slate-700">
+                  สถานะงาน
+                </label>
+                <StatusDropdown
+                  size="sm"
+                  ariaLabel="สถานะงาน"
+                  options={statusDropdownOptions}
+                  value={draft.status}
+                  onChange={(nextStatus) => {
+                    setDraft((prev) => ({
+                      ...prev,
+                      status: nextStatus,
+                      ...(nextStatus === 'open'
+                        ? {
+                            assignee_staff_id: '',
+                            assignee_label: '',
+                            attendance_id: '',
+                            attendance_date: '',
+                            hold_for_assign: false
+                          }
+                        : {})
+                    }));
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-bold text-slate-700">
+                หมายเหตุ / รายละเอียดงาน
+              </label>
+              <input
+                type="text"
+                value={draft.description}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, description: e.target.value }))
+                }
+                placeholder="ระบุหมายเหตุหรือรายละเอียดเพิ่มเติมของงาน (ถ้ามี)"
+                className="w-full h-10 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 5A. รูปแบบค่าตอบแทน */}
+        <div className="space-y-1.5">
+          <label className="block text-[11px] font-bold text-slate-700">
+            รูปแบบค่าตอบแทน
+          </label>
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/80 gap-1">
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  compensation_type: 'piece_rate',
+                  attendance_id: '',
+                  attendance_date: ''
+                }))
+              }
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                draft.compensation_type !== 'daily_wage'
+                  ? 'bg-white text-indigo-700 shadow-sm border border-indigo-100'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              รายชิ้น
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => {
+                  let nextAttId = prev.attendance_id || '';
+                  let nextAttDate = prev.attendance_date || '';
+                  if (!nextAttId && prev.assignee_staff_id) {
+                    const matched = findAutoMatchAttendance(
+                      attendanceRecords,
+                      prev.assignee_staff_id,
+                      prev.assigned_date
+                    );
+                    if (matched) {
+                      nextAttId = String(matched.id || '');
+                      nextAttDate = String(matched.work_date || '').slice(0, 10);
+                    }
+                  }
+                  return {
+                    ...prev,
+                    compensation_type: 'daily_wage',
+                    unit_rate: '0',
+                    attendance_id: nextAttId,
+                    attendance_date: nextAttDate
+                  };
+                })
+              }
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                draft.compensation_type === 'daily_wage'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              ค่าตอบแทนรายวัน
+            </button>
+          </div>
+        </div>
+
+        {/* 5B. จำนวน × ค่าตอบแทน/หน่วย = ยอดรวม (หรือ วันเข้างานที่จับคู่เมื่อเป็นรายวัน) */}
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 items-end">
+          <div className="space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700">จำนวน *</label>
+            <input
+              type="number"
+              min="1"
+              step="any"
+              value={draft.quantity}
+              onChange={(e) => setDraft((prev) => ({ ...prev, quantity: e.target.value }))}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700">หน่วยนับ</label>
+            <input
+              type="text"
+              value={draft.unit_label}
+              onChange={(e) => setDraft((prev) => ({ ...prev, unit_label: e.target.value }))}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            />
+          </div>
+
+          {draft.compensation_type === 'daily_wage' ? (
+            <div className="col-span-3 sm:col-span-2 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold">
+                รวมอยู่ในค่าแรงรายวันแล้ว (฿0 รายชิ้น)
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-slate-700">
+                  ค่าตอบแทน/หน่วย (฿)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={draft.unit_rate}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, unit_rate: e.target.value }))}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="col-span-3 sm:col-span-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-right">
+                <span className="block text-[10px] font-bold text-slate-500">ยอดรวม</span>
+                {draftRate === 0 ? (
+                  <span className="text-xs font-extrabold text-amber-700">รอแจ้งค่าตอบแทน</span>
+                ) : (
+                  <span className="text-sm font-black text-emerald-700 tabular-nums">
+                    {formatMoneyTHB(draftTotal)}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {draft.compensation_type === 'daily_wage' && (
+          <div className="space-y-1 rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="block text-[11px] font-bold text-indigo-900">
+                วันเข้างานที่จับคู่
+              </label>
+              {!draft.assignee_staff_id && (
+                <span className="text-[10px] font-semibold text-indigo-600">
+                  เลือกพนักงานด้านบนเพื่อเลือกวันเข้างาน
+                </span>
+              )}
+            </div>
+            <StatusDropdown
+              size="sm"
+              ariaLabel="วันเข้างานที่จับคู่"
+              value={draft.attendance_id}
+              options={draftAttendanceOptions}
+              onChange={(nextVal) => {
+                const opt = draftAttendanceOptions.find(
+                  (o) => String(o.value) === String(nextVal)
+                );
+                setDraft((prev) => ({
+                  ...prev,
+                  attendance_id: nextVal || '',
+                  attendance_date: opt?.workDate || ''
+                }));
+              }}
+            />
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={closeForm}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer disabled:opacity-50"
+          >
+            ยกเลิก
+          </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handleSaveDraft}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer disabled:opacity-50"
+          >
+            {isSaving ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Check className="w-3.5 h-3.5" />
+            )}
+            <span>{isEditingInline ? 'บันทึกการแก้ไข' : 'เพิ่มรายการงาน'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="rounded-2xl border border-indigo-100 bg-indigo-50/30 p-3.5 sm:p-4 space-y-3">
       {/* Section Header */}
@@ -734,428 +1179,16 @@ export default function ProjectWorkAssignmentsSection({
         </div>
       )}
 
-      {/* Inline Add / Edit Form */}
-      {isFormOpen && canEdit && (
-        <div className="rounded-2xl bg-white border border-indigo-200 shadow-sm p-3.5 sm:p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-indigo-900">
-              {editingRowId ? 'แก้ไขรายการมอบหมายงาน' : 'เพิ่มรายการมอบหมายงานใหม่'}
-            </span>
-            <button
-              type="button"
-              onClick={closeForm}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              aria-label="ปิดฟอร์ม"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+      {/* Inline Add Form (rendered at top ONLY when adding a new assignment) */}
+      {isFormOpen && canEdit && !editingRowId && renderDraftForm(null)}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* 1. วันที่จ่ายงาน */}
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">
-                วันที่จ่ายงาน <span className="text-rose-500">*</span>
-              </label>
-              <ModernDateTimePicker
-                value={draft.assigned_date}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, assigned_date: e?.target?.value || '' }))
-                }
-                hasTime={false}
-                placeholder="เลือกวันที่จ่ายงาน"
-                compact
-              />
-            </div>
-
-            {/* 2. เดดไลน์ */}
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">เดดไลน์</label>
-              <ModernDateTimePicker
-                value={draft.deadline_at}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, deadline_at: e?.target?.value || '' }))
-                }
-                hasTime={true}
-                placeholder="เลือกวันเวลาส่งมอบ"
-                compact
-              />
-            </div>
-
-            {/* 3. พนักงานรับผิดชอบ */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-1">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  พนักงานรับผิดชอบ
-                </label>
-                {!draft.assignee_staff_id &&
-                  (draft.hold_for_assign ? (
-                    <span className="text-[10px] font-bold text-slate-600">
-                      รอจ่ายงาน (ซ่อนจากพนักงาน)
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-sky-700">
-                      งานว่าง (เปิดรับทุกคน)
-                    </span>
-                  ))}
-              </div>
-              <DbCombobox
-                value={draft.assignee_label}
-                selectedValue={draft.assignee_staff_id}
-                options={normalizedStaff}
-                leftIcon={User}
-                placeholder="เว้นว่าง = งานว่าง (เปิดรับทุกคน)"
-                emptyText="ไม่พบรายชื่อพนักงาน"
-                inputClassName="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                onChange={(val) => {
-                  setDraft((prev) => ({
-                    ...prev,
-                    assignee_label: val,
-                    assignee_staff_id: val ? prev.assignee_staff_id : '',
-                    ...(val ? {} : { attendance_id: '', attendance_date: '' })
-                  }));
-                }}
-                onSelectOption={(opt) => {
-                  const nextStaffId = opt?.value || '';
-                  setDraft((prev) => {
-                    let nextAttId = '';
-                    let nextAttDate = '';
-                    if (prev.compensation_type === 'daily_wage' && nextStaffId) {
-                      const matched = findAutoMatchAttendance(
-                        attendanceRecords,
-                        nextStaffId,
-                        prev.assigned_date
-                      );
-                      if (matched) {
-                        nextAttId = String(matched.id || '');
-                        nextAttDate = String(matched.work_date || '').slice(0, 10);
-                      }
-                    }
-                    return {
-                      ...prev,
-                      assignee_staff_id: nextStaffId,
-                      assignee_label: opt?.label || '',
-                      ...(nextStaffId ? { hold_for_assign: false } : {}),
-                      ...(prev.assignee_staff_id !== nextStaffId
-                        ? { attendance_id: nextAttId, attendance_date: nextAttDate }
-                        : {})
-                    };
-                  });
-                }}
-              />
-              <label className="mt-1.5 flex items-start gap-2 px-2.5 py-2 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-slate-100/70 transition cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(draft.hold_for_assign)}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setDraft((prev) => ({
-                      ...prev,
-                      hold_for_assign: checked,
-                      ...(checked
-                        ? {
-                            assignee_staff_id: '',
-                            assignee_label: '',
-                            attendance_id: '',
-                            attendance_date: '',
-                            ...(editingRowId ? { status: 'assigned' } : {})
-                          }
-                        : editingRowId && !prev.assignee_staff_id
-                          ? { status: 'open' }
-                          : {})
-                    }));
-                  }}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
-                />
-                <span className="min-w-0 leading-tight">
-                  <span className="block text-[11px] font-extrabold text-slate-800">
-                    ลงงานไว้ก่อน (รอจ่ายงาน)
-                  </span>
-                  <span className="block text-[10px] font-medium text-slate-500 mt-0.5">
-                    ซ่อนจากหน้างานว่างพนักงาน และยังไม่แจ้งเตือน LINE
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            {/* 4. รายการย่อย / วิธีทำ */}
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">
-                รายการย่อย / วิธีทำ <span className="text-rose-500">*</span>
-              </label>
-              <DbCombobox
-                value={draft.title}
-                selectedValue={draft.title}
-                options={tutorialOptions}
-                leftIcon={BookOpen}
-                placeholder="เลือกจากรายการย่อย/วิธีทำ หรือพิมพ์ชื่องานเอง..."
-                emptyText="ไม่พบรายการย่อย/วิธีทำที่ตรงกัน (พิมพ์ชื่องานเองได้เลย)"
-                inputClassName="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                onChange={(val) => {
-                  setDraft((prev) => ({
-                    ...prev,
-                    title: val,
-                    tutorial_id: ''
-                  }));
-                }}
-                onSelectOption={(opt) => {
-                  if (!opt) {
-                    setDraft((prev) => ({
-                      ...prev,
-                      title: '',
-                      tutorial_id: '',
-                      steps_snapshot: [],
-                      media_snapshot: []
-                    }));
-                    return;
-                  }
-                  const t = opt.raw || {};
-                  setDraft((prev) => ({
-                    ...prev,
-                    tutorial_id: t.id ? String(t.id) : '',
-                    title: t.title || opt.label || '',
-                    unit_label: t.unit_label || prev.unit_label || 'ชิ้น',
-                    unit_rate:
-                      prev.compensation_type === 'daily_wage'
-                        ? '0'
-                        : String(t.default_unit_rate ?? 0),
-                    description: t.description || prev.description || '',
-                    steps_snapshot: Array.isArray(t.steps) ? t.steps : [],
-                    media_snapshot: Array.isArray(t.media_items) ? t.media_items : []
-                  }));
-                }}
-              />
-            </div>
-
-            {/* 4B. สถานะงาน (เฉพาะโหมดแก้ไข) */}
-            {editingRowId && (
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  สถานะงาน
-                </label>
-                <StatusDropdown
-                  size="sm"
-                  ariaLabel="สถานะงาน"
-                  options={statusDropdownOptions}
-                  value={draft.status}
-                  onChange={(nextStatus) => {
-                    setDraft((prev) => ({
-                      ...prev,
-                      status: nextStatus,
-                      ...(nextStatus === 'open'
-                        ? {
-                            assignee_staff_id: '',
-                            assignee_label: '',
-                            attendance_id: '',
-                            attendance_date: '',
-                            hold_for_assign: false
-                          }
-                        : {})
-                    }));
-                  }}
-                />
-              </div>
-            )}
-
-            {/* 4C. หมายเหตุ / รายละเอียดงาน */}
-            <div className={editingRowId ? 'space-y-1' : 'space-y-1 sm:col-span-2'}>
-              <label className="block text-[11px] font-bold text-slate-700">
-                หมายเหตุ / รายละเอียดงาน
-              </label>
-              <input
-                type="text"
-                value={draft.description}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, description: e.target.value }))
-                }
-                placeholder="ระบุหมายเหตุหรือรายละเอียดเพิ่มเติมของงาน (ถ้ามี)"
-                className="w-full h-10 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-              />
-            </div>
-          </div>
-
-          {/* 5A. รูปแบบค่าตอบแทน */}
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-bold text-slate-700">
-              รูปแบบค่าตอบแทน
-            </label>
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/80 gap-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    compensation_type: 'piece_rate',
-                    attendance_id: '',
-                    attendance_date: ''
-                  }))
-                }
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
-                  draft.compensation_type !== 'daily_wage'
-                    ? 'bg-white text-indigo-700 shadow-sm border border-indigo-100'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                รายชิ้น
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => {
-                    let nextAttId = prev.attendance_id || '';
-                    let nextAttDate = prev.attendance_date || '';
-                    if (!nextAttId && prev.assignee_staff_id) {
-                      const matched = findAutoMatchAttendance(
-                        attendanceRecords,
-                        prev.assignee_staff_id,
-                        prev.assigned_date
-                      );
-                      if (matched) {
-                        nextAttId = String(matched.id || '');
-                        nextAttDate = String(matched.work_date || '').slice(0, 10);
-                      }
-                    }
-                    return {
-                      ...prev,
-                      compensation_type: 'daily_wage',
-                      unit_rate: '0',
-                      attendance_id: nextAttId,
-                      attendance_date: nextAttDate
-                    };
-                  })
-                }
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
-                  draft.compensation_type === 'daily_wage'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                ค่าตอบแทนรายวัน
-              </button>
-            </div>
-          </div>
-
-          {/* 5B. จำนวน × ค่าตอบแทน/หน่วย = ยอดรวม (หรือ วันเข้างานที่จับคู่เมื่อเป็นรายวัน) */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 items-end">
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">จำนวน *</label>
-              <input
-                type="number"
-                min="1"
-                step="any"
-                value={draft.quantity}
-                onChange={(e) => setDraft((prev) => ({ ...prev, quantity: e.target.value }))}
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">หน่วยนับ</label>
-              <input
-                type="text"
-                value={draft.unit_label}
-                onChange={(e) => setDraft((prev) => ({ ...prev, unit_label: e.target.value }))}
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-              />
-            </div>
-
-            {draft.compensation_type === 'daily_wage' ? (
-              <div className="col-span-3 sm:col-span-2 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold">
-                  รวมอยู่ในค่าแรงรายวันแล้ว (฿0 รายชิ้น)
-                </span>
-              </div>
-            ) : (
-              <>
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-bold text-slate-700">
-                    ค่าตอบแทน/หน่วย (฿)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={draft.unit_rate}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, unit_rate: e.target.value }))}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
-
-                <div className="col-span-3 sm:col-span-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-right">
-                  <span className="block text-[10px] font-bold text-slate-500">ยอดรวม</span>
-                  {draftRate === 0 ? (
-                    <span className="text-xs font-extrabold text-amber-700">รอแจ้งค่าตอบแทน</span>
-                  ) : (
-                    <span className="text-sm font-black text-emerald-700 tabular-nums">
-                      {formatMoneyTHB(draftTotal)}
-                    </span>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-
-          {draft.compensation_type === 'daily_wage' && (
-            <div className="space-y-1 rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-2.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <label className="block text-[11px] font-bold text-indigo-900">
-                  วันเข้างานที่จับคู่
-                </label>
-                {!draft.assignee_staff_id && (
-                  <span className="text-[10px] font-semibold text-indigo-600">
-                    เลือกพนักงานด้านบนเพื่อเลือกวันเข้างาน
-                  </span>
-                )}
-              </div>
-              <StatusDropdown
-                size="sm"
-                ariaLabel="วันเข้างานที่จับคู่"
-                value={draft.attendance_id}
-                options={draftAttendanceOptions}
-                onChange={(nextVal) => {
-                  const opt = draftAttendanceOptions.find(
-                    (o) => String(o.value) === String(nextVal)
-                  );
-                  setDraft((prev) => ({
-                    ...prev,
-                    attendance_id: nextVal || '',
-                    attendance_date: opt?.workDate || ''
-                  }));
-                }}
-              />
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={closeForm}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer disabled:opacity-50"
-            >
-              ยกเลิก
-            </button>
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={handleSaveDraft}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer disabled:opacity-50"
-            >
-              {isSaving ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Check className="w-3.5 h-3.5" />
-              )}
-              <span>{editingRowId ? 'บันทึกการแก้ไข' : 'เพิ่มรายการงาน'}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Existing Assignment Rows */}
+      {/* Existing Assignment Rows (editing opens in-place at the clicked card) */}
       {safeAssignments.length > 0 && (
         <div className="space-y-2.5">
           {safeAssignments.map((row) => {
+            if (isFormOpen && canEdit && editingRowId === row.id) {
+              return renderDraftForm(row);
+            }
             const statusMeta = getTaskStatusMeta(row);
             const isHeldDraft = isHeldForAssignTask(row);
             const staffEntry = row.assignee_staff_id

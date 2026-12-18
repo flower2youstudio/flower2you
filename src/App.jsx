@@ -1756,8 +1756,20 @@ const App = () => {
     currentH: 0
   });
 
-  const mobileDrawerRowCount = Math.max(1, Math.ceil(Math.max(0, allowedNavItems.length - 3) / 4));
-  const EXPAND_TARGET_H = mobileDrawerRowCount <= 2 ? 156 : mobileDrawerRowCount * 76 + 12;
+  const hasMobileCenterAddButton = allowedNavItems.some(
+    (item) => item.name === 'Plans' || item.name === 'Calendar'
+  );
+  const mobilePrimaryLimit = hasMobileCenterAddButton ? 3 : 4;
+  const mobileDrawerItemCount = Math.max(0, allowedNavItems.length - mobilePrimaryLimit);
+  const hasMobileDrawerItems = mobileDrawerItemCount > 0;
+  const mobileDrawerRowCount = Math.ceil(mobileDrawerItemCount / 4);
+  const EXPAND_TARGET_H = !hasMobileDrawerItems
+    ? 0
+    : mobileDrawerRowCount <= 1
+      ? 88
+      : mobileDrawerRowCount === 2
+        ? 156
+        : mobileDrawerRowCount * 76 + 12;
   const expandTargetHRef = useRef(EXPAND_TARGET_H);
   expandTargetHRef.current = EXPAND_TARGET_H;
 
@@ -1834,6 +1846,7 @@ const App = () => {
 
   // Handles dragging the single unified nav box up/down smoothly (No second box, no lag)
   const handleBottomNavPointerDown = (e) => {
+    if (!hasMobileDrawerItems && !isMobileNavExpanded) return;
     if (navDragStateRef.current.isDragging) return;
     if (e.button !== undefined && e.button !== 0) return;
     const clientY = e.clientY ?? (e.touches && e.touches[0] ? e.touches[0].clientY : null);
@@ -8416,10 +8429,10 @@ const App = () => {
               const primarySlots = [];
               preferredPrimary.forEach((name) => {
                 const found = allowedNavItems.find((i) => i.name === name);
-                if (found && primarySlots.length < 3) primarySlots.push(found);
+                if (found && primarySlots.length < mobilePrimaryLimit) primarySlots.push(found);
               });
               allowedNavItems.forEach((item) => {
-                if (primarySlots.length < 3 && !primarySlots.some((p) => p.name === item.name)) {
+                if (primarySlots.length < mobilePrimaryLimit && !primarySlots.some((p) => p.name === item.name)) {
                   primarySlots.push(item);
                 }
               });
@@ -8463,7 +8476,7 @@ const App = () => {
                       handleSelectTab(item.name);
                       if (isMobileNavExpanded) setIsMobileNavExpanded(false);
                     }}
-                    className="relative flex flex-col items-center justify-center h-full w-full group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)] z-10 active:scale-95 transition-transform"
+                    className="relative flex-1 min-w-0 flex flex-col items-center justify-center h-full w-full group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)] z-10 active:scale-95 transition-transform"
                     title={item.label}
                   >
                     <div className={`transition-all duration-200 flex flex-col items-center justify-center ${
@@ -8495,62 +8508,70 @@ const App = () => {
 
               return (
                 <>
-                  {/* Unified Pull Handle Bar (ขีดเดียวระบบเดียว พ้นปุ่มสีม่วงชัดเจน มีอนิเมชั่นบีบเมื่อถูกจับลาก) */}
-                  <div
-                    onClick={() => {
-                      if (!wasDraggingNavRef.current) {
-                        setIsMobileProfileMenuOpen(false);
-                        setIsMobileNavExpanded(prev => !prev);
-                      }
-                    }}
-                    className="w-full flex justify-center pt-2 pb-1 cursor-grab active:cursor-grabbing touch-none group"
-                    title={isMobileNavExpanded ? "ลากลงเพื่อย่อ" : "ลากขึ้นเพื่อดูเมนูเพิ่มเติม"}
-                  >
-                    <div className="relative inline-flex items-center">
-                      <div
-                        ref={handlePillRef}
-                        className="w-10 h-[5px] bg-slate-300 group-hover:bg-slate-400 group-active:scale-x-75 group-active:scale-y-125 group-active:bg-slate-500 rounded-full transition-all duration-200"
-                      />
-                      {hasTasksUnreadInDrawer && !isMobileNavExpanded && (
-                        <span
-                          aria-label="มีงานใหม่ที่ยังไม่ได้อ่าน"
-                          className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white"
+                  {/* Unified Pull Handle Bar (แสดงเมื่อมีเมนูเพิ่มเติมในลิ้นชัก) */}
+                  {hasMobileDrawerItems && (
+                    <div
+                      onClick={() => {
+                        if (!wasDraggingNavRef.current) {
+                          setIsMobileProfileMenuOpen(false);
+                          setIsMobileNavExpanded(prev => !prev);
+                        }
+                      }}
+                      className="w-full flex justify-center pt-2 pb-1 cursor-grab active:cursor-grabbing touch-none group"
+                      title={isMobileNavExpanded ? "ลากลงเพื่อย่อ" : "ลากขึ้นเพื่อดูเมนูเพิ่มเติม"}
+                    >
+                      <div className="relative inline-flex items-center">
+                        <div
+                          ref={handlePillRef}
+                          className="w-10 h-[5px] bg-slate-300 group-hover:bg-slate-400 group-active:scale-x-75 group-active:scale-y-125 group-active:bg-slate-500 rounded-full transition-all duration-200"
                         />
-                      )}
+                        {hasTasksUnreadInDrawer && !isMobileNavExpanded && (
+                          <span
+                            aria-label="มีงานใหม่ที่ยังไม่ได้อ่าน"
+                            className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white"
+                          />
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  <div className={`relative grid grid-cols-5 items-center px-1 transition-[height] duration-200 ${isMobileNavExpanded ? 'h-[54px]' : 'h-[46px]'}`}>
-                    {renderPrimarySlot(slotLeft1)}
-                    {renderPrimarySlot(slotLeft2)}
+                  <div
+                    className={`relative px-1 transition-[height] duration-200 ${
+                      hasMobileCenterAddButton ? 'grid grid-cols-5 items-center' : 'flex items-center'
+                    } ${!hasMobileDrawerItems ? 'pt-1.5 pb-1 h-[54px]' : isMobileNavExpanded ? 'h-[54px]' : 'h-[46px]'}`}
+                  >
+                    {hasMobileCenterAddButton ? (
+                      <>
+                        {renderPrimarySlot(slotLeft1)}
+                        {renderPrimarySlot(slotLeft2)}
 
-                    {/* 3. Center Elevated Plus Button */}
-                    <div className="relative flex justify-center items-center z-20 pointer-events-none">
-                      {allowedTabSet.has('Plans') || allowedTabSet.has('Calendar') ? (
-                        <button
-                          type="button"
-                          onClick={() => openModal()}
-                          className="w-9 h-9 theme-logo-bg rounded-full text-white shadow-md flex items-center justify-center transform active:scale-95 transition-all border-2 border-white pointer-events-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)]"
-                          title="เพิ่มรายการใหม่"
-                          aria-label="สร้างรายการใหม่"
-                        >
-                          <Plus className="w-5 h-5" strokeWidth={2.5} />
-                        </button>
-                      ) : (
-                        <div className="w-9 h-9" />
-                      )}
-                    </div>
+                        {/* 3. Center Elevated Plus Button */}
+                        <div className="relative flex justify-center items-center z-20 pointer-events-none">
+                          <button
+                            type="button"
+                            onClick={() => openModal()}
+                            className="w-9 h-9 theme-logo-bg rounded-full text-white shadow-md flex items-center justify-center transform active:scale-95 transition-all border-2 border-white pointer-events-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)]"
+                            title="เพิ่มรายการใหม่"
+                            aria-label="สร้างรายการใหม่"
+                          >
+                            <Plus className="w-5 h-5" strokeWidth={2.5} />
+                          </button>
+                        </div>
 
-                    {renderPrimarySlot(slotRight1)}
+                        {renderPrimarySlot(slotRight1)}
+                      </>
+                    ) : (
+                      primarySlots.map((item) => renderPrimarySlot(item))
+                    )}
 
-                    {/* 5. Profile Popover Button (เหมือน PC Sidebar มุมซ้ายล่าง) */}
+                    {/* Profile Popover Button (เหมือน PC Sidebar มุมซ้ายล่าง) */}
                     <button
                       type="button"
                       onClick={() => {
                         setIsMobileProfileMenuOpen((prev) => !prev);
                         if (isMobileNavExpanded) setIsMobileNavExpanded(false);
                       }}
-                      className="relative flex flex-col items-center justify-center h-full w-full group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)] z-10 active:scale-95 transition-transform"
+                      className="relative flex-1 min-w-0 flex flex-col items-center justify-center h-full w-full group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)] z-10 active:scale-95 transition-transform"
                       title="โปรไฟล์และบัญชีผู้ใช้"
                       aria-label="เมนูโปรไฟล์ผู้ใช้"
                       aria-expanded={isMobileProfileMenuOpen}
@@ -8593,51 +8614,53 @@ const App = () => {
                   </div>
 
                   {/* Row 2: Secondary Navigation Section (strictly filtered by role permissions) */}
-                  <div
-                    ref={expandSectionRef}
-                    className="overflow-hidden"
-                    style={{
-                      height: isMobileNavExpanded ? `${EXPAND_TARGET_H}px` : '0px',
-                      opacity: isMobileNavExpanded ? 1 : 0,
-                      pointerEvents: isMobileNavExpanded ? 'auto' : 'none'
-                    }}
-                  >
-                    <div className="pt-2 pb-3 grid grid-cols-4 px-2 items-center gap-y-3.5 gap-x-2">
-                      {drawerItems.map((item) => {
-                        const IconComp = item.icon;
-                        const isActive = activeTab === item.name;
-                        const showTasksBadge = item.name === 'Tasks' && tasksUnreadCount > 0;
-                        return (
-                          <button
-                            key={item.name}
-                            type="button"
-                            aria-current={isActive ? 'page' : undefined}
-                            onClick={() => {
-                              handleSelectTab(item.name);
-                              setIsMobileNavExpanded(false);
-                            }}
-                            className="flex flex-col items-center justify-center py-1 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)] active:scale-95 transition-transform"
-                            title={item.label}
-                          >
-                            <span className="relative inline-flex items-center justify-center">
-                              <IconComp className={`w-6 h-6 transition-colors ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} strokeWidth={isActive ? 2.5 : 2} />
-                              {showTasksBadge && (
-                                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white tabular-nums">
-                                  {tasksUnreadText}
-                                </span>
+                  {hasMobileDrawerItems && (
+                    <div
+                      ref={expandSectionRef}
+                      className="overflow-hidden"
+                      style={{
+                        height: isMobileNavExpanded ? `${EXPAND_TARGET_H}px` : '0px',
+                        opacity: isMobileNavExpanded ? 1 : 0,
+                        pointerEvents: isMobileNavExpanded ? 'auto' : 'none'
+                      }}
+                    >
+                      <div className="pt-2 pb-3 grid grid-cols-4 px-2 items-center gap-y-3.5 gap-x-2">
+                        {drawerItems.map((item) => {
+                          const IconComp = item.icon;
+                          const isActive = activeTab === item.name;
+                          const showTasksBadge = item.name === 'Tasks' && tasksUnreadCount > 0;
+                          return (
+                            <button
+                              key={item.name}
+                              type="button"
+                              aria-current={isActive ? 'page' : undefined}
+                              onClick={() => {
+                                handleSelectTab(item.name);
+                                setIsMobileNavExpanded(false);
+                              }}
+                              className="flex flex-col items-center justify-center py-1 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-main)] active:scale-95 transition-transform"
+                              title={item.label}
+                            >
+                              <span className="relative inline-flex items-center justify-center">
+                                <IconComp className={`w-6 h-6 transition-colors ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} strokeWidth={isActive ? 2.5 : 2} />
+                                {showTasksBadge && (
+                                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white tabular-nums">
+                                    {tasksUnreadText}
+                                  </span>
+                                )}
+                              </span>
+                              <span className={`text-xs mt-1 leading-snug ${isActive ? 'text-violet-600 font-bold' : 'text-slate-600 font-semibold'}`}>
+                                {shortLabelMap[item.name] || item.label}
+                              </span>
+                              {isActive && (
+                                <span className="w-1.5 h-1.5 bg-violet-600 rounded-full mt-1" />
                               )}
-                            </span>
-                            <span className={`text-xs mt-1 leading-snug ${isActive ? 'text-violet-600 font-bold' : 'text-slate-600 font-semibold'}`}>
-                              {shortLabelMap[item.name] || item.label}
-                            </span>
-                            {isActive && (
-                              <span className="w-1.5 h-1.5 bg-violet-600 rounded-full mt-1" />
-                            )}
-                          </button>
-                        );
-                      })}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </>
               );
             })()}

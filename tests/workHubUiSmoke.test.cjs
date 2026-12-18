@@ -837,6 +837,42 @@ test('Tasks.jsx groups tasks under Project Section Headers with photos/placehold
     fireEvent.click(openProjBtns[1]);
   });
   assert.equal(openedProjectId, 'P-0406');
+
+  // Manager view uses 2-column grid on mobile (grid-cols-2, NOT grid-cols-1)
+  const managerCardGrid = sections[0].querySelector('article')?.parentElement;
+  assert.ok(managerCardGrid, 'must find manager task cards grid');
+  assert.ok(
+    managerCardGrid.className.includes('grid-cols-2') && !managerCardGrid.className.includes('grid-cols-1'),
+    `manager mobile grid must be 2 columns, got: ${managerCardGrid.className}`
+  );
+  cleanup();
+
+  // Worker view keeps 1-column grid on mobile (grid-cols-1)
+  let workerView;
+  await act(async () => {
+    workerView = render(
+      React.createElement(Tasks, {
+        userProfile: { id: '2621001', staffCode: '2621001', name: 'น้าแนน', role: 'technician' },
+        rolePermissions: { canManageTasks: false, isAdmin: false },
+        activities: [
+          {
+            id: 'P-0386',
+            name: 'ซุ้มดอกไม้คอนเสิร์ต',
+            image_url: 'https://lh3.googleusercontent.com/d/PROJ_COVER_0386=w400'
+          }
+        ],
+        staffList: [{ id: '2621001', full_name: 'น้าแนน' }],
+        isActive: true
+      })
+    );
+    await flush();
+  });
+  const workerCardGrid = workerView.container.querySelector('article')?.parentElement;
+  assert.ok(workerCardGrid, 'must find worker task cards grid');
+  assert.ok(
+    workerCardGrid.className.includes('grid-cols-1'),
+    `worker mobile grid must stay 1 column, got: ${workerCardGrid.className}`
+  );
   cleanup();
 });
 
@@ -997,11 +1033,25 @@ test('ProjectWorkAssignmentsSection allows managers to edit and delete ANY statu
   assert.equal(editBtns.length, 2, 'manager must see Edit button on BOTH cancelled and paid rows');
   assert.equal(deleteBtns.length, 2, 'manager must see Delete button on BOTH cancelled and paid rows');
 
-  // Clicking Edit on paid row opens inline form with StatusDropdown, daily-wage toggle, and held-draft checkbox
+  // Clicking Edit on paid row (2nd card) opens inline form IN-PLACE at index 1 (NOT hoisted above 1st card)
   await act(async () => {
     fireEvent.click(editBtns[1]);
     await flush();
   });
+  const inlineForm = view.container.querySelector(
+    '[data-inline-edit-row="00000000-0000-4000-8000-000000000202"]'
+  );
+  assert.ok(inlineForm, 'edit form must render inside clicked card with data-inline-edit-row');
+  assert.strictEqual(
+    inlineForm.parentElement?.children?.[1],
+    inlineForm,
+    'inline edit form must stay at the 2nd card position (index 1) rather than jumping to top'
+  );
+  assert.ok(
+    inlineForm.parentElement?.children?.[0]?.textContent?.includes('T-2612-201'),
+    '1st card must remain rendered above the 2nd card inline edit form'
+  );
+  assert.ok(inlineForm.textContent.includes('T-2612-202'), 'inline edit form header must show task_code');
   assert.ok(view.container.textContent.includes('สถานะงาน'), 'edit form must show สถานะงาน');
   assert.ok(view.container.textContent.includes('ค่าตอบแทนรายวัน'), 'edit form must show ค่าตอบแทนรายวัน option');
   assert.ok(view.container.textContent.includes('ลงงานไว้ก่อน (รอจ่ายงาน)'), 'edit form must show ลงงานไว้ก่อน checkbox');
@@ -1296,4 +1346,280 @@ test('HomeWorkSummaryCard always displays งานว่างรอรับ c
   });
   assert.equal(navArg?.tab, 'open_pool');
   cleanup();
+});
+
+test('LineMultiBotManager collapses rows by default for 2+ bots, supports search/filter, quick-add staff chips, and zero nested buttons', async () => {
+  const multiBots = [
+    {
+      id: 'bot-a',
+      name: 'LINE - น้าแนน',
+      line_official_id: '@nanbot',
+      routing_mode: 'assigned_staff',
+      linked_staff_id: '2621001',
+      monthly_push_count: 12,
+      monthly_push_limit: 300,
+      is_active: true
+    },
+    {
+      id: 'bot-b',
+      name: 'LINE - พี่ต้น',
+      line_official_id: '@tonbot',
+      routing_mode: 'assigned_staff',
+      linked_staff_id: '2621002',
+      monthly_push_count: 270,
+      monthly_push_limit: 300,
+      is_active: true
+    },
+    {
+      id: 'bot-c',
+      name: 'บอทแจ้งเตือนกลาง',
+      line_official_id: '@poolbot',
+      routing_mode: 'shared_pool',
+      linked_staff_id: null,
+      monthly_push_count: 5,
+      monthly_push_limit: 300,
+      is_active: true
+    }
+  ];
+
+  const multiStaff = [
+    { id: '2621001', full_name: 'น้าแนน', nickname: 'น้าแนน' },
+    { id: '2621002', full_name: 'พี่ต้น', nickname: 'พี่ต้น' },
+    { id: '2621003', full_name: 'น้องมายด์', nickname: 'มายด์' },
+    { id: '2621004', full_name: 'พี่บอย', nickname: 'บอย' }
+  ];
+
+  const LineMultiBotManager = await loadComponent('src/components/settings/LineMultiBotManager.jsx', {
+    workAssignmentService: {
+      fetchLineBots: async () => multiBots,
+      fetchStaffLineBindings: async () => [
+        {
+          id: 'bind-a',
+          bot_id: 'bot-a',
+          staff_id: '2621001',
+          line_user_id: 'U11111111111111111111111111111111',
+          line_display_name: 'Nan LINE'
+        }
+      ],
+      syncLineBotQuotas: async () => ({ ok: true, quotas: [] })
+    }
+  });
+
+  let view;
+  await act(async () => {
+    view = render(
+      React.createElement(LineMultiBotManager, {
+        staffList: multiStaff,
+        onToast: () => {}
+      })
+    );
+    await flush();
+  });
+
+  // 0 nested buttons
+  assert.strictEqual(
+    view.container.querySelectorAll('button button').length,
+    0,
+    'must never render nested <button> inside <button>'
+  );
+
+  // Starts collapsed when 2+ bots -> Webhook URL hidden until expanded
+  const initialText = view.container.textContent;
+  assert.ok(initialText.includes('เพิ่มบอทให้พนักงานด่วน'), 'must show quick-add strip for unassigned staff');
+  assert.ok(initialText.includes('+ มายด์'), 'must show quick-add chip for staff without personal bot');
+  assert.ok(initialText.includes('+ บอย'), 'must show quick-add chip for second unassigned staff');
+  assert.ok(!initialText.includes('Webhook URL (LINE Developers)'), 'rows must start collapsed for 2+ bots');
+
+  // Search filters bots accurately
+  const searchInput = view.container.querySelector('input[aria-label="ค้นหา LINE Bot หรือชื่อพนักงาน"]');
+  assert.ok(searchInput, 'must render search input for 2+ bots');
+  await act(async () => {
+    fireEvent.change(searchInput, { target: { value: 'พี่ต้น' } });
+    await flush();
+  });
+  assert.strictEqual(view.container.querySelectorAll('article').length, 1, 'search must narrow to 1 matching bot');
+  assert.ok(view.container.textContent.includes('LINE - พี่ต้น'));
+
+  // Clicking row header expands details (Webhook URL & quota bar)
+  const expandBtn = view.container.querySelector('article button[aria-expanded="false"]');
+  assert.ok(expandBtn, 'collapsed row must expose aria-expanded="false" button');
+  await act(async () => {
+    fireEvent.click(expandBtn);
+    await flush();
+  });
+  assert.ok(
+    view.container.textContent.includes('Webhook URL (LINE Developers)'),
+    'clicking row must expand Webhook URL section'
+  );
+  assert.ok(
+    view.container.textContent.includes('เช็กโควต้าล่าสุด'),
+    'expanded row must expose manual quota sync button'
+  );
+
+  // Clicking quick-add staff chip opens Add Modal pre-filled with staff name and Save & Continue button
+  const quickAddChip = Array.from(view.container.querySelectorAll('button')).find(
+    (b) => b.textContent.trim() === '+ มายด์'
+  );
+  assert.ok(quickAddChip, 'must find quick-add chip for มายด์');
+  await act(async () => {
+    fireEvent.click(quickAddChip);
+    await flush();
+  });
+  const nameInput = document.body.querySelector('#line-bot-name');
+  assert.ok(nameInput, 'must open Add LINE Bot modal');
+  assert.strictEqual(nameInput.value, 'LINE - มายด์', 'quick-add chip must pre-fill bot name');
+  assert.ok(
+    document.body.textContent.includes('บันทึก & เพิ่มต่อ'),
+    'Add modal must offer บันทึก & เพิ่มต่อ for fast batch onboarding'
+  );
+  assert.strictEqual(
+    document.body.querySelector('#line-bot-limit'),
+    null,
+    'optional fields must start collapsed on Add modal to fit mobile screen'
+  );
+  cleanup();
+});
+
+test('LineMultiBotManager supports click-to-copy @ID/Chat ID, hides redundant ชื่อ LINE: ผูกด้วย Chat ID, and switches binding channel via StatusDropdown', async () => {
+  const copiedTexts = [];
+  const toasts = [];
+  const origClipboard = navigator.clipboard;
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async (text) => {
+        copiedTexts.push(text);
+      }
+    }
+  });
+
+  const sampleBot = {
+    id: 'bot-copy-1',
+    name: 'Flower2you_Test',
+    line_official_id: '@259vlupm',
+    routing_mode: 'assigned_staff',
+    linked_staff_id: null,
+    monthly_push_count: 8,
+    monthly_push_limit: 300,
+    is_active: true
+  };
+
+  const LineMultiBotManager = await loadComponent('src/components/settings/LineMultiBotManager.jsx', {
+    workAssignmentService: {
+      fetchLineBots: async () => [sampleBot],
+      fetchStaffLineBindings: async () => [
+        {
+          id: 'bind-copy-1',
+          bot_id: 'bot-copy-1',
+          staff_id: '2611001',
+          line_user_id: 'U2f8f533fbfa53a283370678451908933',
+          line_display_name: 'ผูกด้วย Chat ID',
+          is_active: true
+        }
+      ],
+      syncLineBotQuotas: async () => ({ ok: true, quotas: [] })
+    }
+  });
+
+  let view;
+  try {
+    await act(async () => {
+      view = render(
+        React.createElement(LineMultiBotManager, {
+          staffList: [{ id: '2611001', full_name: 'Lukyeekubbbbb' }],
+          onToast: (msg, type) => toasts.push({ msg, type })
+        })
+      );
+      await flush();
+    });
+
+    assert.strictEqual(view.container.querySelectorAll('button button').length, 0, 'zero nested buttons');
+
+    // Should hide redundant "ชื่อ LINE: ผูกด้วย Chat ID" & show staff name in header instead of ยังไม่ระบุพนักงาน
+    const text = view.container.textContent;
+    assert.ok(!text.includes('ชื่อ LINE: ผูกด้วย Chat ID'), 'must not display redundant ชื่อ LINE: ผูกด้วย Chat ID');
+    assert.ok(!text.includes('ยังไม่ระบุพนักงาน'), 'personal bot with linked binding must show bound staff name');
+
+    // 1-click copy @official_id
+    const officialIdBtn = view.container.querySelector('button[aria-label="คัดลอก LINE ID @259vlupm"]');
+    assert.ok(officialIdBtn, 'must render clickable @259vlupm copy button');
+    await act(async () => {
+      fireEvent.click(officialIdBtn);
+      await flush();
+    });
+    assert.ok(copiedTexts.includes('@259vlupm'), 'clicking @259vlupm must copy official ID');
+    assert.ok(toasts.some((t) => t.msg.includes('คัดลอก @259vlupm แล้ว')), 'must show copy toast for @official_id');
+
+    // 1-click copy Chat ID
+    const chatIdBtn = view.container.querySelector(
+      'button[aria-label="คัดลอก Chat ID U2f8f533fbfa53a283370678451908933"]'
+    );
+    assert.ok(chatIdBtn, 'must render clickable Chat ID copy button');
+    await act(async () => {
+      fireEvent.click(chatIdBtn);
+      await flush();
+    });
+    assert.ok(
+      copiedTexts.includes('U2f8f533fbfa53a283370678451908933'),
+      'clicking Chat ID pill must copy Chat ID'
+    );
+    assert.ok(toasts.some((t) => t.msg.includes('คัดลอก LINE Chat ID แล้ว')), 'must show copy toast for Chat ID');
+
+    // Toggle bind panel open and switch binding channel via StatusDropdown
+    const toggleBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+      b.textContent.includes('เปลี่ยน Chat ID / ผูกใหม่')
+    );
+    assert.ok(toggleBtn, 'already-linked personal bot must collapse bind form behind toggle');
+    await act(async () => {
+      fireEvent.click(toggleBtn);
+      await flush();
+    });
+
+    // Defaults to Chat ID channel
+    assert.ok(
+      view.container.querySelector('input[aria-label="LINE User ID สำหรับ Flower2you_Test"]'),
+      'default binding channel must render Chat ID input'
+    );
+    const has6DigitActionInitially = Array.from(view.container.querySelectorAll('button')).some(
+      (b) => b.textContent.trim() === 'สร้างรหัสผูกบัญชี 6 หลัก'
+    );
+    assert.strictEqual(has6DigitActionInitially, false, 'must hide 6-digit action button when Chat ID method is selected');
+
+    // Open StatusDropdown and pick 6-digit link code method
+    const methodTrigger = view.container.querySelector(
+      'button[aria-label="วิธีผูกบัญชีสำหรับ Flower2you_Test"]'
+    );
+    assert.ok(methodTrigger, 'must render binding method StatusDropdown trigger');
+    await act(async () => {
+      fireEvent.click(methodTrigger);
+      await flush();
+    });
+
+    const sixDigitOption = Array.from(document.body.querySelectorAll('[role="option"]')).find((el) =>
+      el.textContent.includes('ใช้รหัสยืนยัน 6 หลัก')
+    );
+    assert.ok(sixDigitOption, 'dropdown portal must render ใช้รหัสยืนยัน 6 หลัก option');
+    await act(async () => {
+      fireEvent.click(sixDigitOption);
+      await flush();
+    });
+
+    assert.strictEqual(
+      view.container.querySelector('input[aria-label="LINE User ID สำหรับ Flower2you_Test"]'),
+      null,
+      'switching dropdown to 6-digit code must hide Chat ID input'
+    );
+    assert.ok(
+      Array.from(view.container.querySelectorAll('button')).some((b) =>
+        b.textContent.includes('สร้างรหัสผูกบัญชี 6 หลัก')
+      ),
+      'switching dropdown to 6-digit code must render 6-digit code action button'
+    );
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: origClipboard
+    });
+    cleanup();
+  }
 });
